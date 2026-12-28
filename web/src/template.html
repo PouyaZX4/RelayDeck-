@@ -1,0 +1,904 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:;" />
+    <title>Workers Monitor | RelayDeck</title>
+    <style>
+/*__INLINE_CSS__*/
+    </style>
+  </head>
+  <body>
+    <div id="app" class="shell">
+      <!-- Ultra-slim single-row AGY top bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="main-tablist" role="tablist" aria-label="Monitor views" data-i18n-aria-label="nav.monitor_views">
+            <button type="button" id="tab-workers" class="main-tab" role="tab" aria-selected="true" aria-controls="panel-workers" tabindex="0" data-i18n="nav.workers">
+              Workers
+            </button>
+            <button type="button" id="tab-collab" class="main-tab" role="tab" aria-selected="false" aria-controls="panel-collab" tabindex="-1">
+              <span data-i18n="nav.collab">Collab</span>
+              <span id="collab-tab-badge" class="tab-badge" hidden>0</span>
+            </button>
+            <button type="button" id="tab-usage" class="main-tab" role="tab" aria-selected="false" aria-controls="panel-usage" tabindex="-1" data-i18n="nav.usage">
+              Usage
+            </button>
+            <button type="button" id="tab-settings" class="main-tab" role="tab" aria-selected="false" aria-controls="panel-settings" tabindex="-1" data-i18n="nav.settings">
+              Settings
+            </button>
+          </div>
+          <span id="topbar-divider" class="topbar-sep" hidden>/</span>
+          <span id="topbar-job-title" class="topbar-job-title" hidden></span>
+        </div>
+        <div class="topbar-right">
+          <button type="button" id="audit-only-toggle-btn" class="ghost-btn compact-btn audit-only-pill" aria-pressed="false" title="Audit-only off — click to allow only read-only Advisor audits" data-i18n-title="topbar.audit_only_off_title">
+            <span class="audit-only-dot" aria-hidden="true"></span>
+            <span data-i18n="topbar.audit_only">Audit-only</span>
+          </button>
+          <button type="button" id="cancel-btn" class="danger-btn compact-btn" hidden data-i18n="btn.stop">Stop</button>
+          <button type="button" id="refresh-btn" class="ghost-btn compact-btn" title="Refresh" data-i18n="btn.refresh" data-i18n-title="btn.refresh">Refresh</button>
+          <button type="button" id="clear-btn" class="ghost-btn compact-btn" title="Clean up finished worker sessions" hidden data-i18n="btn.clean_up" data-i18n-title="btn.clean_up_title">Clean up</button>
+          <details id="more-actions-menu" class="menu-dropdown" hidden>
+            <summary class="ghost-btn compact-btn menu-trigger" aria-label="More actions" title="More actions" data-i18n-aria-label="btn.more_actions" data-i18n-title="btn.more_actions">⋮</summary>
+            <div class="menu-popover" role="menu">
+              <button type="button" id="copy-session-btn" class="menu-item mono" role="menuitem" hidden data-i18n="menu.copy_session_id">Copy Session ID</button>
+              <button type="button" id="fork-session-btn" class="menu-item" role="menuitem" hidden data-i18n="menu.fork_conversation">Fork Conversation</button>
+              <button type="button" id="rewind-session-btn" class="menu-item" role="menuitem" hidden data-i18n="menu.undo_last_turn">Undo last turn</button>
+              <button type="button" id="export-md-btn" class="menu-item" role="menuitem" data-i18n="menu.export_markdown">Export Markdown</button>
+              <button type="button" id="send-chat-btn" class="menu-item" role="menuitem" hidden data-i18n="menu.send_to_chat">Send to Chat</button>
+              <button type="button" id="delete-session-btn" class="menu-item menu-item-danger" role="menuitem" hidden data-i18n="menu.delete_session">Delete Session…</button>
+            </div>
+          </details>
+        </div>
+      </header>
+
+      <main class="main-panels">
+        <!-- Workers Tab Panel -->
+        <div id="panel-workers" class="tabpanel" role="tabpanel" aria-labelledby="tab-workers">
+          <div class="workspace">
+            <!-- Right Rail (AGY Subagents / Background Tasks style; collapses to top on narrow panes) -->
+            <aside class="sidebar" aria-label="Worker sessions" data-i18n-aria-label="rail.aria_sessions">
+              <div class="sidebar-controls">
+                <div class="sidebar-controls-row">
+                  <search class="search-box">
+                    <label for="job-search" class="visually-hidden" data-i18n="rail.search_label">Search workers</label>
+                    <svg class="search-icon" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+                      <circle cx="7" cy="7" r="4.5"></circle>
+                      <path d="M10.5 10.5L14 14" stroke-linecap="round"></path>
+                    </svg>
+                    <input
+                      id="job-search"
+                      name="job-search"
+                      type="search"
+                      placeholder="Search…"
+                      data-i18n-placeholder="rail.search_placeholder"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                    />
+                  </search>
+                  <div class="rail-view-toggle" role="group" aria-label="Sidebar view" data-i18n-aria-label="rail.view_aria">
+                    <button type="button" id="rail-view-tree" class="rail-view-btn" aria-pressed="true" title="Agents & sessions hierarchy" data-i18n="rail.view_tree" data-i18n-title="rail.view_tree_title">Tree</button>
+                    <button type="button" id="rail-view-list" class="rail-view-btn" aria-pressed="false" title="Flat timeline list" data-i18n="rail.view_list" data-i18n-title="rail.view_list_title">List</button>
+                  </div>
+                </div>
+              </div>
+              <div id="job-list-scroll" class="job-list-scroll">
+                <div id="org-tree-section" class="org-tree-section"></div>
+                <div id="active-section" class="rail-section" hidden>
+                  <div class="rail-heading">
+                    <span data-i18n="rail.active">Active</span>
+                    <span id="active-count-badge" class="rail-count">0</span>
+                  </div>
+                  <ul id="active-job-list" class="rail-list" role="list"></ul>
+                </div>
+                <div id="recent-section" class="rail-section" hidden>
+                  <div class="rail-heading">
+                    <span data-i18n="rail.recent">Recent</span>
+                    <span id="recent-count-badge" class="rail-count">0</span>
+                  </div>
+                  <ul id="recent-job-list" class="rail-list" role="list"></ul>
+                </div>
+                <div id="empty-list" class="empty-state" hidden>
+                  <p class="empty-title" data-i18n="rail.empty_title">No workers yet</p>
+                  <p class="empty-hint" data-i18n="rail.empty_hint">Delegated tasks appear here automatically.</p>
+                </div>
+              </div>
+            </aside>
+
+            <!-- Main Conversation Canvas -->
+            <section class="detail" aria-label="Selected worker" data-i18n-aria-label="detail.aria_selected">
+              <div id="detail-empty" class="empty-state detail-empty">
+                <p class="empty-title" data-i18n="detail.empty_title">Select a worker</p>
+                <p class="empty-hint" data-i18n="detail.empty_hint">Live progress, file edits, and responses appear here.</p>
+              </div>
+
+              <div id="detail-body" class="detail-body" hidden>
+                <!-- Compact worker view quick bar -->
+                <div class="worker-view-bar" role="toolbar" aria-label="Worker view controls">
+                  <div class="worker-view-seg" role="group" aria-label="View mode">
+                    <button type="button" class="worker-view-btn" data-worker-view="chat" aria-pressed="true">Chat</button>
+                    <button type="button" class="worker-view-btn" data-worker-view="trajectory" aria-pressed="false">Trajectory</button>
+                  </div>
+                  <div class="worker-view-bar-right">
+                    <select id="worker-details-select" class="worker-details-select" aria-label="Work details">
+                      <option value="compact">Compact</option>
+                      <option value="standard">Standard</option>
+                      <option value="detailed">Detailed</option>
+                      <option value="verbose">Verbose</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Clean AGY Conversation Stream -->
+                <div class="stream-wrap">
+                  <div id="timeline-pane" class="stream-pane">
+                    <div class="thread-container">
+                      <!-- Selected worker hierarchy & session lineage breadcrumb -->
+                      <nav id="detail-lineage" class="detail-lineage" aria-label="Agent and session hierarchy" data-i18n-aria-label="detail.lineage_aria" hidden></nav>
+
+                      <!-- User prompt bubble (right-aligned, borderless AGY pill) -->
+                      <div id="prompt-bubble" class="user-bubble-wrap" hidden>
+                        <div class="user-bubble">
+                          <div id="detail-prompt-text" class="user-bubble-text clamped"></div>
+                          <div id="prompt-bubble-foot" class="user-bubble-foot" hidden>
+                            <div id="context-files-bar" class="bubble-files" hidden></div>
+                          </div>
+                        </div>
+                        <div id="prompt-meta" class="user-bubble-meta" role="toolbar" aria-label="Prompt actions" data-i18n-aria-label="action.prompt_actions">
+                          <span id="prompt-time"></span>
+                          <button type="button" id="copy-prompt-btn" class="subtle-action-btn icon-action-btn" data-tooltip="Copy" aria-label="Copy" data-i18n-tooltip="action.copy" data-i18n-aria-label="action.copy">
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <rect x="8.5" y="3" width="11" height="14" rx="1.75"></rect>
+                              <path d="M5 7v12.25A1.75 1.75 0 0 0 6.75 21H16"></path>
+                            </svg>
+                          </button>
+                          <button type="button" id="rewind-prompt-btn" class="subtle-action-btn icon-action-btn" data-tooltip="Undo to this point" aria-label="Undo to this point" data-i18n-tooltip="action.undo_to_point" data-i18n-aria-label="action.undo_to_point" hidden>
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <path d="M9 6L5 10L9 14"></path>
+                              <path d="M5.5 10H14.5a4.5 4.5 0 0 1 0 9H8"></path>
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+
+                      <!-- Optional status warning banners (only when idle >= 60s or fallback) -->
+                      <div id="detail-alerts" class="detail-alerts" hidden>
+                        <span id="detail-idle" class="inline-pill warn mono" hidden></span>
+                        <span id="detail-fallback" class="inline-pill info mono" hidden></span>
+                      </div>
+
+                      <!-- Subtle AGY-style upward progressive history loader pill -->
+                      <div id="earlier-events-bar" class="earlier-events-bar" hidden>
+                        <button type="button" id="load-earlier-btn" class="earlier-events-pill mono" data-i18n="detail.load_earlier">↑ Load earlier</button>
+                      </div>
+
+                      <!-- AGY 3-level collapsed work progress + borderless Assistant prose -->
+                      <div id="event-stream" class="event-stream"></div>
+
+                      <!-- AGY-style Changed Files Card (inline below response, matching w4d) -->
+                      <div id="worktree-bar" class="changes-card" data-open="false" hidden>
+                        <div id="changes-card-header" class="changes-card-header" role="button" tabindex="0" aria-expanded="false">
+                          <div class="changes-card-left">
+                            <span id="detail-worktree" class="changes-card-label" data-i18n="worktree.changes">Worktree changes</span>
+                            <span id="changes-card-diff" class="changes-card-diff" hidden></span>
+                            <svg viewBox="0 0 16 16" width="14" height="14" class="agy-chevron" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <path d="M6 3.75L10.25 8L6 12.25"></path>
+                            </svg>
+                          </div>
+                          <div class="changes-card-actions">
+                            <button type="button" id="wt-diff-btn" class="card-btn card-btn-icon">
+                              <svg viewBox="0 0 16 16" width="14" height="14" class="card-btn-svg" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M5.5 2.5h5.2L13 4.8v6.7H5.5z"></path>
+                                <path d="M10.5 2.5v2.5H13"></path>
+                                <path d="M3 5v8.5h7.5"></path>
+                                <path d="M7.5 7.5h3.5M7.5 9.5h2.2"></path>
+                              </svg>
+                              <span data-i18n="btn.review">Review</span>
+                            </button>
+                            <button type="button" id="wt-apply-btn" class="card-btn card-btn-accent" data-i18n="btn.apply">Apply</button>
+                            <button type="button" id="wt-remove-btn" class="card-btn card-btn-danger" data-i18n="btn.discard">Discard</button>
+                          </div>
+                        </div>
+                        <div id="changes-card-files" class="changes-card-files" hidden></div>
+                        <details id="wt-diff-details" class="wt-diff-drawer" hidden>
+                          <summary class="wt-diff-summary" data-i18n="worktree.changes_preview">Changes preview</summary>
+                          <pre id="wt-diff-pre" class="wt-diff-pre"></pre>
+                        </details>
+                      </div>
+
+                      <!-- Subtle AGY message action bar below final response (icon-only Copy / Fork Conversation / Export / Send to Chat + meta tail) -->
+                      <div id="response-actions" class="response-actions" role="toolbar" aria-label="Response actions" data-i18n-aria-label="action.response_actions" hidden>
+                        <button type="button" id="copy-output-btn" class="subtle-action-btn icon-action-btn" data-tooltip="Copy" aria-label="Copy" data-i18n-tooltip="action.copy" data-i18n-aria-label="action.copy">
+                          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="8.5" y="3" width="11" height="14" rx="1.75"></rect>
+                            <path d="M5 7v12.25A1.75 1.75 0 0 0 6.75 21H16"></path>
+                          </svg>
+                        </button>
+                        <button type="button" id="inline-fork-btn" class="subtle-action-btn icon-action-btn" data-tooltip="Fork Conversation" aria-label="Fork Conversation" data-i18n-tooltip="action.fork_conversation" data-i18n-aria-label="action.fork_conversation" hidden>
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M14.5 20V4.5"></path>
+                            <path d="M11 8L14.5 4.5L18 8"></path>
+                            <path d="M14.5 16.5C14.5 13.7 12.6 12 9.75 12H5.5"></path>
+                            <path d="M9 8.5L5.5 12L9 15.5"></path>
+                          </svg>
+                        </button>
+                        <button type="button" id="inline-export-btn" class="subtle-action-btn icon-action-btn" data-tooltip="Export Markdown" aria-label="Export Markdown" data-i18n-tooltip="action.export_markdown" data-i18n-aria-label="action.export_markdown">
+                          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M12 4v11"></path>
+                            <path d="M7.5 10.5L12 15l4.5-4.5"></path>
+                            <path d="M5 19h14"></path>
+                          </svg>
+                        </button>
+                        <button type="button" id="inline-send-btn" class="subtle-action-btn icon-action-btn" data-tooltip="Send to Chat" aria-label="Send to Chat" data-i18n-tooltip="action.send_to_chat" data-i18n-aria-label="action.send_to_chat" hidden>
+                          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M14.5 5.5L19.5 10.5L14.5 15.5"></path>
+                            <path d="M19.5 10.5H9.5a5 5 0 0 0-5 5V19"></path>
+                          </svg>
+                        </button>
+                        <span id="response-meta-tail" class="response-meta-tail"></span>
+                      </div>
+                    </div>
+                  </div>
+                  <div id="trajectory-pane" class="stream-pane trajectory-pane" hidden></div>
+                  <button
+                    type="button"
+                    id="jump-top-btn"
+                    class="jump-scroll-btn jump-top"
+                    title="Scroll to oldest"
+                    aria-label="Scroll to oldest"
+                    data-i18n-title="detail.scroll_oldest"
+                    data-i18n-aria-label="detail.scroll_oldest"
+                    hidden
+                  >
+                    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M8 12.75v-9.5M4.25 7L8 3.25 11.75 7"></path>
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    id="jump-bottom-btn"
+                    class="jump-scroll-btn jump-bottom"
+                    title="Scroll to latest"
+                    aria-label="Scroll to latest"
+                    data-i18n-title="detail.scroll_latest"
+                    data-i18n-aria-label="detail.scroll_latest"
+                    hidden
+                  >
+                    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M8 3.25v9.5M4.25 9L8 12.75 11.75 9"></path>
+                    </svg>
+                  </button>
+                </div>
+
+                <!-- AGY Two-Tier Rounded Composer Dock -->
+                <div id="steer-bar" class="bottom-dock" hidden>
+                  <div class="bottom-dock-inner">
+                    <div id="standing-todo-strip" class="standing-todo-strip" hidden></div>
+                    <div id="steer-links-row" class="steer-meta-row" hidden>
+                      <button
+                        type="button"
+                        id="steer-queued-pill"
+                        class="inline-pill info pill-toggle-btn"
+                        aria-expanded="true"
+                        aria-controls="steer-queue-panel"
+                        hidden
+                      >
+                        0 queued
+                      </button>
+                      <button type="button" id="steer-clear-queue-btn" class="subtle-link" title="Clear queued follow-ups without stopping this worker" data-i18n="composer.clear_queue" data-i18n-title="composer.clear_queue_title" hidden>Clear queue</button>
+                      <button type="button" id="steer-from-btn" class="subtle-link mono" hidden></button>
+                      <button type="button" id="steer-to-btn" class="subtle-link mono" hidden></button>
+                      <span id="steer-feedback" class="steer-feedback" hidden></span>
+                    </div>
+                    <div id="steer-queue-panel" class="steer-queue-panel" hidden>
+                      <ol id="steer-queue-list" class="steer-queue-list" role="list"></ol>
+                    </div>
+                    <div id="dsh-stats-line" class="dsh-stats-line mono" hidden></div>
+                    <form id="steer-form" class="composer-card">
+                      <label for="steer-input" class="visually-hidden" data-i18n="composer.label">Follow up or steer worker</label>
+                      <input
+                        id="steer-input"
+                        name="steer-input"
+                        type="text"
+                        class="composer-input"
+                        placeholder="Follow up with this worker…"
+                        data-i18n-placeholder="composer.placeholder_followup"
+                        autocomplete="off"
+                        spellcheck="false"
+                      />
+                      <div class="composer-footer">
+                        <div class="composer-footer-left">
+                          <span id="composer-model-pill" class="composer-model-pill"></span>
+                        </div>
+                        <div class="composer-footer-right">
+                          <button type="button" id="steer-live-btn" class="ghost-btn compact-btn steer-live-btn" hidden data-i18n="composer.steer_live">Steer live</button>
+                          <button type="button" id="steer-interrupt-btn" class="ghost-btn compact-btn" hidden data-i18n="composer.interrupt">Interrupt</button>
+                          <button type="submit" id="steer-followup-btn" class="send-circle-btn" title="Send follow-up" aria-label="Send follow-up" data-i18n-title="composer.send_followup" data-i18n-aria-label="composer.send_followup">
+                            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <path d="M3 8h10M9 4l4 4-4 4"></path>
+                            </svg>
+                          </button>
+                          <button type="button" id="composer-stop-btn" class="stop-circle-btn" title="Stop worker" aria-label="Stop worker" data-i18n-title="composer.stop_worker" data-i18n-aria-label="composer.stop_worker" hidden>
+                            <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
+                              <rect x="3.5" y="3.5" width="9" height="9" rx="1.8"></rect>
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <!-- Collab Tab Panel -->
+        <div id="panel-collab" class="tabpanel" role="tabpanel" aria-labelledby="tab-collab" hidden>
+          <div class="workspace">
+            <aside class="sidebar" aria-label="Collaboration groups" data-i18n-aria-label="collab.aria_groups">
+              <div class="sidebar-controls">
+                <div class="rail-heading collab-rail-top">
+                  <span data-i18n="collab.groups_heading">Groups</span>
+                  <span id="collab-groups-count" class="rail-count">0</span>
+                </div>
+              </div>
+              <div id="collab-group-scroll" class="job-list-scroll">
+                <ul id="collab-group-list" class="rail-list collab-group-list" role="list"></ul>
+                <div id="collab-empty-list" class="empty-state">
+                  <p class="empty-title" data-i18n="collab.empty_title">No collaboration groups</p>
+                  <p class="empty-hint" data-i18n="collab.empty_hint">Start a batch or worker with collab enabled to see peer messages here.</p>
+                </div>
+              </div>
+            </aside>
+
+            <section class="detail" aria-label="Selected collaboration group" data-i18n-aria-label="collab.aria_selected">
+              <div id="collab-detail-empty" class="empty-state detail-empty">
+                <p class="empty-title" data-i18n="collab.select_title">Select a group</p>
+                <p class="empty-hint" data-i18n="collab.select_hint">Inspect peers, workspace changes, relay rounds, and message history.</p>
+              </div>
+
+              <div id="collab-detail-body" class="detail-body collab-detail-body" hidden>
+                <div class="collab-header">
+                  <div class="collab-header-left">
+                    <h2 id="collab-group-title" class="collab-group-title"></h2>
+                    <button type="button" id="collab-group-id-btn" class="inline-code-btn mono" data-i18n-title="collab.copy_group_id" title="Copy group ID"></button>
+                    <span id="collab-group-status" class="collab-status-pill"></span>
+                    <span id="collab-group-relay-pill" class="inline-pill info" hidden></span>
+                  </div>
+                  <div class="collab-header-right">
+                    <button type="button" id="collab-close-group-btn" class="danger-btn compact-btn" hidden data-i18n="collab.close_group">Close group</button>
+                  </div>
+                </div>
+
+                <div class="collab-main-scroll">
+                  <div class="collab-inner">
+                    <section class="collab-section" aria-label="Peers" data-i18n-aria-label="collab.peers_heading">
+                      <div class="pref-section-head">
+                        <h3 class="pref-heading" data-i18n="collab.peers_heading">Peers</h3>
+                        <span id="collab-peers-meta" class="usage-section-meta"></span>
+                      </div>
+                      <div id="collab-peers-grid" class="collab-peers-grid"></div>
+                    </section>
+
+                    <section class="collab-section" aria-label="Messages" data-i18n-aria-label="collab.messages_heading">
+                      <div class="pref-section-head">
+                        <h3 class="pref-heading" data-i18n="collab.messages_heading">Messages</h3>
+                        <span id="collab-messages-meta" class="usage-section-meta"></span>
+                      </div>
+                      <div id="collab-messages-empty" class="collab-messages-empty" hidden data-i18n="collab.messages_empty">No messages exchanged yet.</div>
+                      <ol id="collab-message-list" class="collab-message-list" role="list"></ol>
+                    </section>
+                  </div>
+                </div>
+
+                <div id="collab-composer-dock" class="bottom-dock" hidden>
+                  <div class="bottom-dock-inner">
+                    <div id="collab-feedback-row" class="steer-meta-row" hidden>
+                      <span id="collab-feedback" class="steer-feedback" role="status" aria-live="polite"></span>
+                    </div>
+                    <form id="collab-composer-form" class="composer-card collab-composer-card">
+                      <div class="collab-composer-row">
+                        <div class="collab-composer-field">
+                          <label for="collab-to-select" class="collab-field-label" data-i18n="collab.to_label">To</label>
+                          <select id="collab-to-select" class="compact-select"></select>
+                        </div>
+                        <div class="collab-composer-field">
+                          <label for="collab-kind-select" class="collab-field-label" data-i18n="collab.kind_label">Kind</label>
+                          <select id="collab-kind-select" class="compact-select">
+                            <option value="note" data-i18n="collab.kind_note">Note</option>
+                            <option value="question" data-i18n="collab.kind_question">Question</option>
+                            <option value="answer" data-i18n="collab.kind_answer">Answer</option>
+                            <option value="handoff" data-i18n="collab.kind_handoff">Handoff</option>
+                            <option value="review_finding" data-i18n="collab.kind_review_finding">Review finding</option>
+                            <option value="blocker" data-i18n="collab.kind_blocker">Blocker</option>
+                            <option value="decision" data-i18n="collab.kind_decision">Decision</option>
+                          </select>
+                        </div>
+                        <div class="collab-composer-field collab-composer-subject">
+                          <label for="collab-subject-input" class="collab-field-label" data-i18n="collab.subject_label">Subject</label>
+                          <input id="collab-subject-input" type="text" class="collab-text-input" maxlength="512" data-i18n-placeholder="collab.subject_placeholder" placeholder="Optional subject…" autocomplete="off" />
+                        </div>
+                      </div>
+                      <label for="collab-body-input" class="visually-hidden" data-i18n="collab.body_label">Message body</label>
+                      <textarea id="collab-body-input" rows="2" class="collab-body-input" maxlength="32000" data-i18n-placeholder="collab.body_placeholder" placeholder="Post a message to a peer or all peers…" required></textarea>
+                      <div class="composer-footer">
+                        <div class="composer-footer-left">
+                          <span class="muted collab-composer-hint" data-i18n="collab.composer_hint">Posts as @coordinator and triggers matching auto-wakes.</span>
+                        </div>
+                        <div class="composer-footer-right">
+                          <button type="submit" id="collab-send-btn" class="primary-btn compact-btn" data-i18n="collab.send">Send</button>
+                        </div>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <!-- Usage Analytics Tab Panel -->
+        <div id="panel-usage" class="tabpanel" role="tabpanel" aria-labelledby="tab-usage" hidden>
+          <div class="usage-scroll">
+            <div class="usage-inner">
+              <div class="usage-top-bar">
+                <h2 class="section-heading" data-i18n="usage.heading">Usage</h2>
+                <div class="usage-range-group" role="group" aria-label="Time range" data-i18n-aria-label="usage.time_range">
+                  <button type="button" class="usage-range-btn" data-range="24h" aria-pressed="false" data-i18n="usage.range_24h">24h</button>
+                  <button type="button" class="usage-range-btn" data-range="7d" aria-pressed="false" data-i18n="usage.range_7d">7d</button>
+                  <button type="button" class="usage-range-btn" data-range="30d" aria-pressed="false" data-i18n="usage.range_30d">30d</button>
+                  <button type="button" class="usage-range-btn" data-range="all" aria-pressed="true" data-i18n="usage.range_all">All</button>
+                </div>
+              </div>
+
+              <div id="usage-empty" class="usage-empty empty-state" hidden>
+                <p class="empty-title" data-i18n="usage.empty_title">No usage telemetry in this range</p>
+                <p class="empty-hint" data-i18n="usage.empty_hint">AGY token telemetry and external CLI worker runs will appear here as they happen.</p>
+              </div>
+
+              <div id="usage-content" class="usage-content">
+                <div id="usage-summary-block" class="usage-summary-block" hidden></div>
+
+                <section id="usage-sessions-section" class="usage-sessions-section" aria-label="Sessions" hidden>
+                  <div class="usage-section-head">
+                    <h3 class="usage-section-heading">Sessions</h3>
+                    <span id="usage-sessions-summary" class="usage-section-meta"></span>
+                  </div>
+                  <div id="usage-sessions-list" class="usage-sessions-list"></div>
+                </section>
+
+                <details id="usage-models-details" class="usage-models-details" aria-label="Usage by model" data-i18n-aria-label="usage.by_model" hidden>
+                  <summary class="usage-models-summary">
+                    <span class="usage-models-chevron" aria-hidden="true">▸</span>
+                    <span class="usage-models-label">Models</span>
+                    <span id="usage-models-summary" class="usage-section-meta"></span>
+                  </summary>
+                  <div id="usage-models-list" class="usage-models-list"></div>
+                </details>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Settings Tab Panel (Flat AGY Settings aesthetic) -->
+        <div id="panel-settings" class="tabpanel" role="tabpanel" aria-labelledby="tab-settings" hidden>
+          <div class="settings-scroll">
+            <div id="settings-banner" class="banner" role="status" hidden></div>
+
+            <form id="settings-form" class="settings-form" aria-labelledby="settings-heading">
+              <div class="settings-top-bar">
+                <h2 id="settings-heading" class="section-heading" data-i18n="settings.heading">Settings</h2>
+                <div class="settings-actions">
+                  <button type="button" id="probe-all-btn" class="ghost-btn" data-i18n="btn.probe_clis">Probe CLIs</button>
+                  <button type="button" id="discover-models-btn" class="ghost-btn" data-i18n="btn.discover">Discover</button>
+                  <button type="submit" id="save-config-btn" class="primary-btn" data-i18n="btn.save">Save</button>
+                </div>
+              </div>
+
+              <!-- Flat Preference Rows: Defaults -->
+              <section class="pref-section" aria-label="Defaults" data-i18n-aria-label="settings.defaults">
+                <h3 class="pref-heading" data-i18n="settings.defaults">Defaults</h3>
+                <div class="pref-list">
+                  <div class="pref-row">
+                    <div class="pref-info">
+                      <label for="cfg-ui-locale" class="pref-label" data-i18n="settings.language">Language</label>
+                      <span class="pref-desc" data-i18n="settings.language_desc">UI language for Monitor and Worker Cards (Auto follows system language, falls back to English)</span>
+                    </div>
+                    <div class="pref-control">
+                      <select id="cfg-ui-locale" name="uiLocale"></select>
+                    </div>
+                  </div>
+
+                  <div class="pref-row">
+                    <div class="pref-info">
+                      <label for="cfg-work-details" class="pref-label">Work details</label>
+                      <span class="pref-desc">How much thinking, tool grouping, and step detail stays visible in the conversation</span>
+                    </div>
+                    <div class="pref-control">
+                      <select id="cfg-work-details">
+                        <option value="compact">Compact</option>
+                        <option value="standard">Standard</option>
+                        <option value="detailed">Detailed</option>
+                        <option value="verbose">Verbose</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="pref-row">
+                    <div class="pref-info">
+                      <span id="cfg-monitor-theme-label" class="pref-label">Monitor theme</span>
+                      <span class="pref-desc">Shift the entire side panel — worker list, chat stream, and input composer — between DSH compact style and Antigravity app style</span>
+                    </div>
+                    <div class="pref-control pref-control-compact">
+                      <div class="theme-switch-group" role="group" aria-labelledby="cfg-monitor-theme-label">
+                        <button type="button" class="theme-switch-btn" data-monitor-theme="dsh" aria-pressed="true">DSH</button>
+                        <button type="button" class="theme-switch-btn" data-monitor-theme="agy" aria-pressed="false">Antigravity</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="pref-row">
+                    <div class="pref-info">
+                      <label for="cfg-default-exec" class="pref-label" data-i18n="settings.exec_model">Execution model</label>
+                      <span class="pref-desc" data-i18n="settings.exec_model_desc">Default worker for implementation, fixes, and tests</span>
+                    </div>
+                    <div class="pref-control">
+                      <select id="cfg-default-exec" name="defaultExecutionProfile"></select>
+                    </div>
+                  </div>
+
+                  <div class="pref-row">
+                    <div class="pref-info">
+                      <label for="cfg-default-advisor" class="pref-label" data-i18n="settings.advisor_model">Advisor model</label>
+                      <span class="pref-desc" data-i18n="settings.advisor_model_desc">Second-opinion model for reviews and escalations</span>
+                    </div>
+                    <div class="pref-control">
+                      <select id="cfg-default-advisor" name="defaultAdvisorProfile"></select>
+                    </div>
+                  </div>
+
+                  <div class="pref-row">
+                    <div class="pref-info">
+                      <label for="pol-delegation-mode" class="pref-label" data-i18n="settings.delegation_mode">Delegation mode</label>
+                      <span class="pref-desc" data-i18n="settings.delegation_mode_desc">How aggressively non-exempt coding &amp; audit fixes route to workers</span>
+                    </div>
+                    <div class="pref-control">
+                      <select id="pol-delegation-mode" name="delegationMode">
+                        <option value="on-demand" data-i18n="settings.del_on_demand">On demand (User request &amp; active flows)</option>
+                        <option value="prefer-workers" data-i18n="settings.del_prefer">Prefer workers (Multi-file &amp; substantive work)</option>
+                        <option value="strict-workers" data-i18n="settings.del_strict">Strict workers (All non-exempt backend &amp; test edits)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="pref-row">
+                    <div class="pref-info">
+                      <label for="pol-agy-mode" class="pref-label" data-i18n="settings.agy_orchestrator_mode">AGY Orchestrator mode</label>
+                      <span class="pref-desc" data-i18n="settings.agy_orchestrator_mode_desc">How Antigravity’s Planner &amp; Executor coordinate with external CLI workers</span>
+                    </div>
+                    <div class="pref-control">
+                      <select id="pol-agy-mode" name="agyOrchestratorMode">
+                        <option value="hybrid" data-i18n="settings.agy_mode_hybrid">Hybrid (Built-in fast edits + external coding &amp; audits)</option>
+                        <option value="external-executor" data-i18n="settings.agy_mode_external">External Executor (Guard non-exempt edits to external CLIs)</option>
+                        <option value="off" data-i18n="settings.agy_mode_off">Off (Standard delegation policy only)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="pref-row">
+                    <div class="pref-info">
+                      <label for="pol-audit-only" class="pref-label" data-i18n="settings.audit_only">Audit-only mode</label>
+                      <span class="pref-desc" data-i18n="settings.audit_only_desc">Use external CLIs only for read-only Advisor audits; block execution and write-enabled workers</span>
+                    </div>
+                    <div class="pref-control pref-control-switch">
+                      <input id="pol-audit-only" name="auditOnly" type="checkbox" role="switch" class="toggle-switch" />
+                    </div>
+                  </div>
+
+                  <div class="pref-row">
+                    <div class="pref-info">
+                      <label for="pol-review-mode" class="pref-label" data-i18n="settings.advisor_reviews">Advisor reviews</label>
+                      <span class="pref-desc" data-i18n="settings.advisor_reviews_desc">When the orchestrator requests an independent audit</span>
+                    </div>
+                    <div class="pref-control">
+                      <select id="pol-review-mode" name="advisorReviewMode">
+                        <option value="selective" data-i18n="settings.rev_selective">Selective (High-risk &amp; milestones)</option>
+                        <option value="always" data-i18n="settings.rev_always">Always</option>
+                        <option value="off" data-i18n="settings.rev_off">Off (Manual only)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="pref-row">
+                    <div class="pref-info">
+                      <label for="pol-collab-mode" class="pref-label" data-i18n="settings.collab_mode">Inter-worker collaboration</label>
+                      <span class="pref-desc" data-i18n="settings.collab_mode_desc">Allow peers to share status, diffs, messages, and standby relay loops</span>
+                    </div>
+                    <div class="pref-control">
+                      <select id="pol-collab-mode" name="collabMode">
+                        <option value="on-demand" data-i18n="settings.collab_on_demand">On demand (Opt-in per task or batch)</option>
+                        <option value="auto-batch" data-i18n="settings.collab_auto_batch">Auto for multi-worker batches</option>
+                        <option value="off" data-i18n="settings.collab_off">Off (Disable worker collaboration)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="pref-row">
+                    <div class="pref-info">
+                      <label for="cfg-default-sandbox" class="pref-label" data-i18n="settings.default_sandbox">Default sandbox</label>
+                      <span class="pref-desc" data-i18n="settings.default_sandbox_desc">Default permission level for execution tasks (Advisor defaults to read-only)</span>
+                    </div>
+                    <div class="pref-control">
+                      <select id="cfg-default-sandbox" name="defaultSandbox">
+                        <option value="workspace-write" data-i18n="settings.sb_workspace_write">Workspace write (Recommended)</option>
+                        <option value="read-only" data-i18n="settings.sb_read_only">Read only</option>
+                        <option value="danger-full-access" data-i18n="settings.sb_full_access">Full access (Bypass approvals)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="pref-row">
+                    <div class="pref-info">
+                      <label for="cfg-max-workers" class="pref-label" data-i18n="settings.max_workers">Max parallel workers</label>
+                      <span class="pref-desc" data-i18n="settings.max_workers_desc">Concurrent background CLI slots (1–32)</span>
+                    </div>
+                    <div class="pref-control pref-control-sm">
+                      <input id="cfg-max-workers" name="maxWorkers" type="number" min="1" max="32" required />
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Progressive Disclosure: Fallbacks & History -->
+                <details class="flat-disclosure">
+                  <summary class="flat-disclosure-summary" data-i18n="settings.fallbacks_history">Fallbacks &amp; history</summary>
+                  <div class="flat-disclosure-body">
+                    <div class="grid-fields">
+                      <div class="field field-wide">
+                        <label for="cfg-fallback-exec" data-i18n="settings.exec_fallback">Execution fallback</label>
+                        <select id="cfg-fallback-exec" name="fallbackExecutionProfile"></select>
+                      </div>
+                      <div class="field field-wide">
+                        <label for="cfg-fallback-advisor" data-i18n="settings.advisor_fallback">Advisor fallback</label>
+                        <select id="cfg-fallback-advisor" name="fallbackAdvisorProfile"></select>
+                      </div>
+                    </div>
+                    <label class="inline-switch-row">
+                      <span class="switch-text">
+                        <span class="switch-title" data-i18n="settings.persist_history">Save finished job history</span>
+                        <span class="switch-desc" data-i18n="settings.persist_history_desc">Keep completed workers in history.json across reloads — turn Off for memory-only</span>
+                      </span>
+                      <input id="cfg-persist-history" name="persistHistory" type="checkbox" class="toggle-switch" />
+                    </label>
+                  </div>
+                </details>
+
+                <!-- Progressive Disclosure: Dispatch Policy -->
+                <details class="flat-disclosure">
+                  <summary class="flat-disclosure-summary" data-i18n="settings.dispatch_rules">Dispatch rules &amp; retries</summary>
+                  <div class="flat-disclosure-body">
+                    <div class="grid-fields">
+                      <div class="field">
+                        <label for="pol-exec-retries" data-i18n="settings.exec_retries">Execution retries (0–3)</label>
+                        <input id="pol-exec-retries" name="executionMaxRetries" type="number" min="0" max="3" required />
+                      </div>
+                      <div class="field">
+                        <label for="pol-advisor-retries" data-i18n="settings.advisor_retries">Advisor retries (0–3)</label>
+                        <input id="pol-advisor-retries" name="advisorMaxRetries" type="number" min="0" max="3" required />
+                      </div>
+                    </div>
+                    <div class="switch-stack">
+                      <label class="inline-switch-row">
+                        <span class="switch-text">
+                          <span class="switch-title" data-i18n="settings.auto_fallback">Auto-fallback inside worker (skip Orchestrator decision)</span>
+                          <span class="switch-desc" data-i18n="settings.auto_fallback_desc">Off by default — on primary failure, the Orchestrator inspects the error and decides whether to retry or fallback while reporting to you</span>
+                        </span>
+                        <input id="pol-auto-fallback" name="autoFallback" type="checkbox" class="toggle-switch" />
+                      </label>
+                      <label class="inline-switch-row">
+                        <span class="switch-text">
+                          <span class="switch-title" data-i18n="settings.enable_parallel">Run independent tasks in parallel</span>
+                          <span class="switch-desc" data-i18n="settings.enable_parallel_desc">Allow multiple workers at once — turn Off to run strictly 1 worker at a time</span>
+                        </span>
+                        <input id="pol-parallel" name="enableParallel" type="checkbox" class="toggle-switch" />
+                      </label>
+                      <label class="inline-switch-row">
+                        <span class="switch-text">
+                          <span class="switch-title" data-i18n="settings.skip_frontend">Keep frontend / UI tasks in main chat</span>
+                          <span class="switch-desc" data-i18n="settings.skip_frontend_desc">Main agent edits HTML/CSS/UI locally — turn Off to delegate frontend tasks to workers</span>
+                        </span>
+                        <input id="pol-skip-frontend" name="skipFrontend" type="checkbox" class="toggle-switch" />
+                      </label>
+                      <label class="inline-switch-row">
+                        <span class="switch-text">
+                          <span class="switch-title" data-i18n="settings.skip_text">Keep docs &amp; pure text in main chat</span>
+                          <span class="switch-desc" data-i18n="settings.skip_text_desc">Main agent writes READMEs, prose, and translations locally — turn Off to delegate to workers</span>
+                        </span>
+                        <input id="pol-skip-text" name="skipPureText" type="checkbox" class="toggle-switch" />
+                      </label>
+                      <label class="inline-switch-row">
+                        <span class="switch-text">
+                          <span class="switch-title" data-i18n="settings.skip_trivial">Keep Q&amp;A &amp; 1-line tweaks in main chat</span>
+                          <span class="switch-desc" data-i18n="settings.skip_trivial_desc">Main agent handles questions and tiny edits locally — turn Off to delegate everything</span>
+                        </span>
+                        <input id="pol-skip-trivial" name="skipTrivial" type="checkbox" class="toggle-switch" />
+                      </label>
+                    </div>
+                    <div class="field field-spaced">
+                      <label for="pol-custom-notes" data-i18n="settings.custom_notes">Custom dispatch notes</label>
+                      <textarea id="pol-custom-notes" name="customNotes" rows="3" placeholder="Optional extra instructions for the orchestrator…" data-i18n-placeholder="settings.custom_notes_placeholder"></textarea>
+                    </div>
+                  </div>
+                </details>
+              </section>
+
+              <!-- Flat Harnesses Section -->
+              <section class="pref-section" aria-label="CLI Harnesses" data-i18n-aria-label="settings.cli_harnesses">
+                <div class="pref-section-head">
+                  <h3 class="pref-heading" data-i18n="settings.cli_harnesses">CLI Harnesses</h3>
+                  <div class="pref-head-actions">
+                    <label for="harness-preset-select" class="visually-hidden" data-i18n="settings.harness_preset">Harness preset</label>
+                    <select id="harness-preset-select" class="compact-select" aria-label="Harness preset" data-i18n-aria-label="settings.harness_preset"></select>
+                    <button type="button" id="add-harness-btn" class="ghost-btn compact-btn" data-i18n="btn.add">+ Add</button>
+                  </div>
+                </div>
+                <div id="harnesses-editor" class="flat-accordion-list"></div>
+              </section>
+
+              <!-- Flat Model Profiles Section -->
+              <section class="pref-section" aria-label="Model Profiles" data-i18n-aria-label="settings.model_profiles">
+                <div class="pref-section-head">
+                  <h3 class="pref-heading" data-i18n="settings.model_profiles">Model Profiles</h3>
+                  <div class="pref-head-actions">
+                    <button type="button" id="discover-models-btn-inline" class="ghost-btn compact-btn" data-i18n="btn.discover">Discover</button>
+                    <button type="button" id="add-model-btn" class="ghost-btn compact-btn" data-i18n="btn.add_profile">+ Add profile</button>
+                  </div>
+                </div>
+                <div id="discover-panel" class="discover-panel" hidden>
+                  <div class="discover-head">
+                    <div class="discover-title-wrap">
+                      <strong id="discover-summary" data-i18n="settings.discovered_models">Discovered Models</strong>
+                      <span id="discover-sub" class="muted" data-i18n="settings.select_to_import">Select models to import</span>
+                    </div>
+                    <button type="button" id="discover-close-btn" class="ghost-btn compact-btn" data-i18n="btn.close">Close</button>
+                  </div>
+                  <div class="discover-toolbar">
+                    <input
+                      id="discover-search"
+                      type="search"
+                      placeholder="Filter discovered models…"
+                      data-i18n-placeholder="settings.filter_discovered"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                    />
+                    <div id="discover-harness-filters" class="filter-pills" role="group" aria-label="Filter discovered models by harness" data-i18n-aria-label="settings.filter_by_harness"></div>
+                  </div>
+                  <ul id="discover-list" class="discover-list" role="list"></ul>
+                  <div id="discover-empty" class="discover-empty" hidden data-i18n="settings.no_discovered">No matching models discovered.</div>
+                  <div class="discover-footer">
+                    <div class="discover-footer-left">
+                      <button type="button" id="discover-select-new-btn" class="ghost-btn compact-btn" data-i18n="settings.select_visible_new">Select visible new</button>
+                      <button type="button" id="discover-clear-sel-btn" class="ghost-btn compact-btn" data-i18n="btn.clear">Clear</button>
+                    </div>
+                    <button type="button" id="discover-import-btn" class="primary-btn compact-btn" disabled>Import (0)</button>
+                  </div>
+                </div>
+                <div id="models-editor" class="flat-accordion-list"></div>
+              </section>
+
+              <!-- Advanced / Raw JSON -->
+              <section class="pref-section">
+                <details class="flat-disclosure flat-disclosure-plain">
+                  <summary class="flat-disclosure-summary" data-i18n="settings.advanced_json">Advanced &amp; config.json</summary>
+                  <div class="flat-disclosure-body">
+                    <p class="section-hint">
+                      <span data-i18n="settings.config_file">Config file:</span>
+                      <button type="button" id="copy-config-path-btn" class="inline-code-btn mono" data-i18n="settings.loading">loading…</button>
+                    </p>
+                    <div class="field field-spaced">
+                      <label for="raw-json-textarea" data-i18n="settings.raw_json">Raw JSON</label>
+                      <textarea
+                        id="raw-json-textarea"
+                        name="rawJson"
+                        rows="12"
+                        class="mono"
+                        autocorrect="off"
+                        autocapitalize="none"
+                        spellcheck="false"
+                      ></textarea>
+                    </div>
+                    <div class="stack-footer stack-footer-between">
+                      <button type="button" id="apply-raw-json-btn" class="ghost-btn" data-i18n="btn.apply_json_save">Apply JSON &amp; Save</button>
+                      <button type="button" id="reset-config-btn" class="danger-btn" data-i18n="btn.reset_defaults">Reset Defaults</button>
+                    </div>
+                  </div>
+                </details>
+              </section>
+            </form>
+          </div>
+        </div>
+      </main>
+
+      <dialog id="bulk-cleanup-dialog" class="cleanup-dialog" closedby="any" aria-labelledby="bulk-cleanup-title">
+        <form id="bulk-cleanup-form" method="dialog" class="cleanup-dialog-form">
+          <header class="cleanup-dialog-head">
+            <div class="cleanup-dialog-head-copy">
+              <h1 id="bulk-cleanup-title" class="cleanup-dialog-title" data-i18n="cleanup.title">Clean up finished sessions</h1>
+              <p class="cleanup-dialog-sub" data-i18n="cleanup.subtitle">Choose which finished worker sessions to remove. Running or queued workers are never affected.</p>
+            </div>
+            <button type="submit" value="cancel" formnovalidate class="icon-btn cleanup-close-btn" aria-label="Close" title="Close" data-i18n-aria-label="btn.close" data-i18n-title="btn.close">×</button>
+          </header>
+
+          <div class="cleanup-dialog-body">
+            <fieldset class="cleanup-scope-group">
+              <legend class="visually-hidden" data-i18n="cleanup.scope_legend">Cleanup scope</legend>
+
+              <label class="cleanup-scope-option">
+                <input type="radio" name="cleanupScope" id="cleanup-scope-all" value="all" checked />
+                <span class="cleanup-scope-text" data-i18n="cleanup.scope_all">All finished sessions</span>
+                <span id="cleanup-all-count" class="rail-count mono">0</span>
+              </label>
+
+              <div class="cleanup-scope-block">
+                <label class="cleanup-scope-option">
+                  <input type="radio" name="cleanupScope" id="cleanup-scope-conv" value="conversation" />
+                  <span class="cleanup-scope-text" data-i18n="cleanup.scope_conversation">By main conversation</span>
+                </label>
+                <div id="cleanup-conv-controls" class="cleanup-subcontrols" hidden>
+                  <label for="cleanup-conv-select" class="visually-hidden" data-i18n="cleanup.conversation_label">Conversation</label>
+                  <select id="cleanup-conv-select" class="cleanup-select"></select>
+                </div>
+              </div>
+
+              <div class="cleanup-scope-block">
+                <label class="cleanup-scope-option">
+                  <input type="radio" name="cleanupScope" id="cleanup-scope-age" value="older_than" />
+                  <span class="cleanup-scope-text" data-i18n="cleanup.scope_older_than">Finished older than</span>
+                </label>
+                <div id="cleanup-age-controls" class="cleanup-subcontrols cleanup-age-row" hidden>
+                  <div id="cleanup-day-presets" class="cleanup-day-presets" role="group">
+                    <button type="button" class="cleanup-day-pill" data-days="1" aria-pressed="false">1d</button>
+                    <button type="button" class="cleanup-day-pill" data-days="3" aria-pressed="false">3d</button>
+                    <button type="button" class="cleanup-day-pill" data-days="7" aria-pressed="true">7d</button>
+                    <button type="button" class="cleanup-day-pill" data-days="14" aria-pressed="false">14d</button>
+                    <button type="button" class="cleanup-day-pill" data-days="30" aria-pressed="false">30d</button>
+                  </div>
+                  <div class="cleanup-days-input-wrap">
+                    <input id="cleanup-days-input" type="number" min="1" max="3650" step="1" value="7" class="cleanup-days-input mono" />
+                    <span class="cleanup-days-unit" data-i18n="cleanup.days_unit">days</span>
+                  </div>
+                </div>
+              </div>
+            </fieldset>
+
+            <label class="cleanup-cli-toggle">
+              <input type="checkbox" id="cleanup-delete-cli" checked />
+              <span class="cleanup-cli-copy">
+                <span class="cleanup-cli-title" data-i18n="cleanup.delete_cli">Also delete native CLI sessions</span>
+                <span class="cleanup-cli-hint" data-i18n="cleanup.delete_cli_hint">Removes transcripts and sidebar database records from Codex, Claude, Copilot, etc.</span>
+              </span>
+            </label>
+
+            <div id="cleanup-preview" class="cleanup-preview" aria-live="polite"></div>
+          </div>
+
+          <footer class="cleanup-dialog-foot">
+            <button type="submit" value="cancel" formnovalidate id="cleanup-cancel-btn" class="ghost-btn" autofocus data-i18n="btn.cancel">Cancel</button>
+            <button type="button" id="cleanup-confirm-btn" class="danger-btn" data-i18n="cleanup.confirm_btn_empty">Clean up</button>
+          </footer>
+        </form>
+      </dialog>
+
+      <div id="announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+    </div>
+
+    <script type="module">
+/*__INLINE_JS__*/
+    </script>
+  </body>
+</html>

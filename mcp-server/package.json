@@ -1,0 +1,14 @@
+{
+  "name": "relay-deck-mcp",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency stdio MCP orchestrator for Pi CLI, Codex CLI, and universal CLI harness workers with a real-time Workers Monitor MCP App.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,422 @@
+#!/usr/bin/env node
+
+// mcp-server/src/user-config.ts
+import os from "node:os";
+import path from "node:path";
+
+// mcp-server/src/config.ts
+var SUPPORTED_PROTOCOL_VERSIONS = [
+  "2025-11-25",
+  "2025-06-18",
+  "2025-03-26",
+  "2024-11-05"
+];
+var PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0];
+
+// mcp-server/src/user-config.ts
+function getEffectiveHomeDir(env = process.env) {
+  const userProfile = env.USERPROFILE?.trim();
+  if (userProfile) return userProfile;
+  const home = env.HOME?.trim();
+  if (home) return home;
+  if (env.HOMEDRIVE && env.HOMEPATH) {
+    return path.join(env.HOMEDRIVE, env.HOMEPATH);
+  }
+  return os.homedir();
+}
+function resolvePluginPaths(env = process.env) {
+  const homeDir = getEffectiveHomeDir(env);
+  const relayData = env.RELAY_DECK_DATA_DIR?.trim();
+  const legacyData = env.HARNESSES_DATA_DIR?.trim();
+  const relayConfig = env.RELAY_DECK_CONFIG_PATH?.trim();
+  const legacyConfig = env.HARNESSES_CONFIG_PATH?.trim();
+  const pluginData = env.PLUGIN_DATA?.trim();
+  let dataDir;
+  let dataDirSource;
+  if (relayData) {
+    dataDir = path.resolve(relayData);
+    dataDirSource = "RELAY_DECK_DATA_DIR";
+  } else if (legacyData) {
+    dataDir = path.resolve(legacyData);
+    dataDirSource = "HARNESSES_DATA_DIR";
+  } else if (relayConfig) {
+    dataDir = path.dirname(path.resolve(relayConfig));
+    dataDirSource = "RELAY_DECK_CONFIG_PATH";
+  } else if (legacyConfig) {
+    dataDir = path.dirname(path.resolve(legacyConfig));
+    dataDirSource = "HARNESSES_CONFIG_PATH";
+  } else if (pluginData) {
+    dataDir = path.resolve(pluginData);
+    dataDirSource = "PLUGIN_DATA";
+  } else {
+    dataDir = path.join(homeDir, ".gemini", "relay-deck");
+    dataDirSource = "default";
+  }
+  const configPath = relayConfig ? path.resolve(relayConfig) : legacyConfig ? path.resolve(legacyConfig) : path.join(dataDir, "config.json");
+  return {
+    homeDir,
+    dataDir,
+    configPath,
+    liveDir: path.join(dataDir, "live"),
+    planGrantsDir: path.join(dataDir, "plan-grants"),
+    collabGrantsDir: path.join(dataDir, "collab-grants"),
+    collabDir: path.join(dataDir, "collab"),
+    historyPath: path.join(dataDir, "history.json"),
+    dataDirSource
+  };
+}
+
+// mcp-server/src/live-signals.ts
+function isPidAlive(pid) {
+  if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+function isLostSignal(status, pid) {
+  return (status === "running" || status === "queued") && typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0 && !isPidAlive(pid);
+}
+var SIGNAL_TTL_MS = 24 * 60 * 60 * 1e3;
+
+// mcp-server/src/wait-cli.ts
+import fs from "node:fs";
+import path2 from "node:path";
+var SAFE_JOB_ID_RE = /^[A-Za-z0-9_-]{4,64}$/;
+var SAFE_GROUP_ID_RE = /^cg_[a-f0-9]{16}$/;
+var COLLAB_GROUPS_DIRNAME = "collab-groups";
+var TERMINAL_STATUSES = /* @__PURE__ */ new Set(["done", "error", "cancelled"]);
+var FALLBACK_POLL_MS = 1e3;
+function defaultLiveDir() {
+  return resolvePluginPaths(process.env).liveDir;
+}
+function parseArgs(argv) {
+  let dir = defaultLiveDir();
+  let mode = "all";
+  let timeoutSeconds = 0;
+  let failFastOnError = true;
+  let groupId = null;
+  const jobIds = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--dir" && i + 1 < argv.length) {
+      dir = path2.resolve(argv[++i]);
+      continue;
+    }
+    if (arg === "--mode" && i + 1 < argv.length) {
+      const next = argv[++i];
+      if (next !== "all" && next !== "any") {
+        throw new Error(`Invalid --mode '${next}': expected 'all' or 'any'.`);
+      }
+      mode = next;
+      continue;
+    }
+    if (arg === "--group" && i + 1 < argv.length) {
+      const next = argv[++i].trim();
+      if (!SAFE_GROUP_ID_RE.test(next)) {
+        throw new Error(`Invalid --group '${next}': expected cg_<16hex>.`);
+      }
+      groupId = next;
+      continue;
+    }
+    if (arg === "--timeout" && i + 1 < argv.length) {
+      const parsed = Number(argv[++i]);
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        throw new Error(`Invalid --timeout value.`);
+      }
+      timeoutSeconds = Math.floor(parsed);
+      continue;
+    }
+    if (arg === "--no-fail-fast") {
+      failFastOnError = false;
+      continue;
+    }
+    if (arg === "-h" || arg === "--help") {
+      process.stdout.write(
+        "Usage: node wait.mjs [--dir <liveDir>] [--mode all|any] [--group <group_id>] [--timeout <sec>] [--no-fail-fast] [job_id ...]\n  --group <id>     Watch a collaboration group until all relay rounds settle.\n  --no-fail-fast   In --mode all, wait for all workers even if one fails (default: wake early on first failure).\n"
+      );
+      process.exit(0);
+    }
+    if (arg.startsWith("-")) {
+      throw new Error(`Unknown option: ${arg}`);
+    }
+    const id = arg.trim();
+    if (!SAFE_JOB_ID_RE.test(id)) {
+      throw new Error(`Invalid job_id: '${arg}'.`);
+    }
+    if (!jobIds.includes(id)) jobIds.push(id);
+  }
+  if (jobIds.length === 0 && !groupId) {
+    throw new Error("At least one job_id or --group <group_id> is required.");
+  }
+  return { dir, mode, timeoutSeconds, failFastOnError, groupId, jobIds };
+}
+function readGroupSignal(dir, groupId) {
+  const filePath = path2.join(dir, COLLAB_GROUPS_DIRNAME, `${groupId}.json`);
+  try {
+    const raw = fs.readFileSync(filePath, "utf8");
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || parsed.group_id !== groupId) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+function readSignal(dir, jobId) {
+  const filePath = path2.join(dir, `${jobId}.json`);
+  try {
+    const raw = fs.readFileSync(filePath, "utf8");
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || parsed.job_id !== jobId) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+function isTerminal(rec) {
+  if (!rec) return false;
+  return rec.terminal === true || TERMINAL_STATUSES.has(rec.status);
+}
+function formatSummary(jobIds, records, timedOut, failedEarly = false, groupId = null, groupSignal = null, groupLost = false) {
+  const lines = [];
+  if (timedOut) {
+    lines.push("Wait timed out before completion condition was met.");
+  }
+  if (failedEarly) {
+    lines.push(
+      "EARLY FAILURE ALERT: one or more workers failed (status error/lost) while sibling workers are still running. Recover or retry the failed worker(s) immediately instead of waiting for all siblings."
+    );
+  }
+  if (groupLost && groupId) {
+    lines.push(`GROUP LOST ALERT: Owning MCP server for collaboration group ${groupId} exited unexpectedly.`);
+  }
+  for (const id of jobIds) {
+    const rec = records.get(id) ?? null;
+    if (!rec) {
+      lines.push(`- ${id}: [pending] no signal file yet`);
+      continue;
+    }
+    const title = rec.agent_name || rec.label || id;
+    const elapsed = typeof rec.elapsed_seconds === "number" ? `${rec.elapsed_seconds}s` : "?";
+    const extras = [];
+    if (rec.session_id) extras.push(`session_id=${rec.session_id}`);
+    if (rec.worktree) extras.push(`worktree=${rec.worktree}`);
+    const extraStr = extras.length > 0 ? ` (${extras.join(", ")})` : "";
+    const detail = rec.error || rec.last_activity || "";
+    lines.push(
+      `- ${title} (${id}) [${rec.status}] ${elapsed}${extraStr}${detail ? ` \u2014 ${detail}` : ""}`
+    );
+  }
+  if (groupId) {
+    const status = groupLost ? "lost" : groupSignal?.status ?? "unknown";
+    const messages = groupSignal?.message_count ?? 0;
+    const wakeRounds = groupSignal?.total_wake_rounds ?? 0;
+    const standby = groupSignal?.standby_peers?.length ? ` standby=[${groupSignal.standby_peers.join(", ")}]` : "";
+    lines.push(
+      `Collab group ${groupId} [${status}] messages=${messages} wake_rounds=${wakeRounds}${standby}. Call CollabBus(action="status", group_id="${groupId}") to inspect details.`
+    );
+  }
+  if (failedEarly) {
+    const activeIds = jobIds.filter(
+      (id) => !isTerminal(records.get(id) ?? null)
+    );
+    lines.push(
+      `Remaining active job_ids (still running; keep waiting on these after recovering failed workers): ${activeIds.join(", ")}`
+    );
+  } else {
+    lines.push(
+      "Workers finished. Call CheckTasks or WaitTasks with these job_ids to retrieve full output."
+    );
+  }
+  return `${lines.join("\n")}
+`;
+}
+function main() {
+  let opts;
+  try {
+    opts = parseArgs(process.argv.slice(2));
+  } catch (err) {
+    process.stderr.write(`${err instanceof Error ? err.message : String(err)}
+`);
+    process.exit(1);
+  }
+  fs.mkdirSync(opts.dir, { recursive: true });
+  const groupDir = opts.groupId ? path2.join(opts.dir, COLLAB_GROUPS_DIRNAME) : null;
+  if (groupDir) {
+    try {
+      fs.mkdirSync(groupDir, { recursive: true });
+    } catch {
+    }
+  }
+  const startMs = Date.now();
+  const groupDiscoveryGraceMs = 3e3;
+  const evaluate = () => {
+    const groupSignal = opts.groupId ? readGroupSignal(opts.dir, opts.groupId) : null;
+    const missingGroup = Boolean(opts.groupId && !groupSignal);
+    if (missingGroup && Date.now() - startMs >= groupDiscoveryGraceMs) {
+      return {
+        satisfied: false,
+        failedEarly: false,
+        missingGroupError: `Collab group signal missing or unreadable for ${opts.groupId} after ${groupDiscoveryGraceMs}ms.`,
+        trackedIds: [...opts.jobIds],
+        groupSignal: null,
+        groupLost: false,
+        records: /* @__PURE__ */ new Map()
+      };
+    }
+    const groupLost = Boolean(
+      groupSignal && groupSignal.status === "active" && groupSignal.settled !== true && isLostSignal("running", groupSignal.server_pid)
+    );
+    const groupTerminalIds = new Set(
+      groupSignal && Array.isArray(groupSignal.terminal_job_ids) ? groupSignal.terminal_job_ids.filter((id) => typeof id === "string" && SAFE_JOB_ID_RE.test(id)) : []
+    );
+    const trackedIds = [...opts.jobIds];
+    if (groupSignal && Array.isArray(groupSignal.all_job_ids)) {
+      for (const id of groupSignal.all_job_ids) {
+        if (typeof id === "string" && SAFE_JOB_ID_RE.test(id) && !trackedIds.includes(id)) {
+          trackedIds.push(id);
+        }
+      }
+    }
+    const records = /* @__PURE__ */ new Map();
+    let terminalCount = 0;
+    let failedCount = 0;
+    for (const id of trackedIds) {
+      const rec = readSignal(opts.dir, id);
+      if (rec && !isTerminal(rec) && isLostSignal(rec.status, rec.server_pid)) {
+        rec.status = "lost";
+        rec.error = "Owning MCP server process exited unexpectedly";
+        rec.terminal = true;
+      }
+      records.set(id, rec);
+      if (isTerminal(rec) || !rec && groupTerminalIds.has(id)) terminalCount += 1;
+      if (rec && (rec.status === "error" || rec.status === "lost")) {
+        failedCount += 1;
+      }
+    }
+    const groupSettled = !opts.groupId ? true : Boolean(groupSignal && (groupSignal.settled === true || groupSignal.status === "closed" || groupLost));
+    const allTrackedTerminal = trackedIds.length === 0 ? groupSettled : terminalCount === trackedIds.length;
+    const failedEarly = opts.mode === "all" && opts.failFastOnError && failedCount > 0 && (!allTrackedTerminal || !groupSettled);
+    const satisfied = opts.mode === "any" ? terminalCount > 0 || trackedIds.length === 0 && groupSettled || groupLost : allTrackedTerminal && groupSettled || failedEarly || groupLost;
+    return { satisfied, failedEarly, missingGroupError: null, trackedIds, groupSignal, groupLost, records };
+  };
+  const initial = evaluate();
+  if (initial.satisfied) {
+    process.stdout.write(
+      formatSummary(
+        initial.trackedIds,
+        initial.records,
+        false,
+        initial.failedEarly,
+        opts.groupId,
+        initial.groupSignal,
+        initial.groupLost
+      )
+    );
+    process.exit(0);
+  }
+  let settled = false;
+  let debounceTimer = null;
+  let fallbackTimer = null;
+  let deadlineTimer = null;
+  let watcher = null;
+  let groupWatcher = null;
+  const cleanup = () => {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    if (fallbackTimer) {
+      clearInterval(fallbackTimer);
+      fallbackTimer = null;
+    }
+    if (deadlineTimer) {
+      clearTimeout(deadlineTimer);
+      deadlineTimer = null;
+    }
+    for (const w of [watcher, groupWatcher]) {
+      if (w) {
+        try {
+          w.close();
+        } catch {
+        }
+      }
+    }
+    watcher = null;
+    groupWatcher = null;
+  };
+  const finish = (code, trackedIds, records, timedOut, failedEarly = false, groupSignal = null, groupLost = false) => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    process.stdout.write(
+      formatSummary(trackedIds, records, timedOut, failedEarly, opts.groupId, groupSignal, groupLost)
+    );
+    process.exit(code);
+  };
+  const checkNow = () => {
+    if (settled) return;
+    const { satisfied, missingGroupError, trackedIds, records, failedEarly, groupSignal, groupLost } = evaluate();
+    if (missingGroupError) {
+      settled = true;
+      cleanup();
+      process.stderr.write(`${missingGroupError}
+`);
+      process.exit(1);
+    }
+    if (satisfied) {
+      finish(0, trackedIds, records, false, failedEarly, groupSignal, groupLost);
+    }
+  };
+  const scheduleCheck = () => {
+    if (settled || debounceTimer) return;
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      checkNow();
+    }, 25);
+  };
+  try {
+    watcher = fs.watch(opts.dir, { persistent: true }, () => {
+      scheduleCheck();
+    });
+    watcher.on("error", () => {
+    });
+  } catch {
+  }
+  if (groupDir) {
+    try {
+      groupWatcher = fs.watch(groupDir, { persistent: true }, () => {
+        scheduleCheck();
+      });
+      groupWatcher.on("error", () => {
+      });
+    } catch {
+    }
+  }
+  fallbackTimer = setInterval(checkNow, FALLBACK_POLL_MS);
+  if (opts.timeoutSeconds > 0) {
+    deadlineTimer = setTimeout(() => {
+      const { trackedIds, records, groupSignal, groupLost } = evaluate();
+      finish(2, trackedIds, records, true, false, groupSignal, groupLost);
+    }, opts.timeoutSeconds * 1e3);
+  }
+  process.on("SIGINT", () => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    process.exit(130);
+  });
+  process.on("SIGTERM", () => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    process.exit(143);
+  });
+}
+main();

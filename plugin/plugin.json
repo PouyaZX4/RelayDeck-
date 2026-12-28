@@ -1,0 +1,32 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "relay-deck",
+  "displayName": "RelayDeck",
+  "version": "1.2.0",
+  "description": "Orchestrate 13 native coding CLIs, ACP agents, and custom templates in parallel from Antigravity with live Workers Monitor (DSH & Antigravity themes), Usage analytics, Setup Wizard, and Doctor diagnostics.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open the Workers Monitor side pane",
+    "Delegate a multi-module refactor across parallel workers in isolated worktrees",
+    "Run an independent advisor review on the current git diff"
+  ],
+  "author": {
+    "name": "PouyaZX4",
+    "url": "https://github.com/PouyaZX4"
+  },
+  "homepage": "https://github.com/PouyaZX4/RelayDeck",
+  "repository": "https://github.com/PouyaZX4/RelayDeck",
+  "license": "MIT",
+  "keywords": [
+    "orchestrator",
+    "multi-agent",
+    "cli",
+    "codex",
+    "claude-code",
+    "pi",
+    "acp",
+    "workers",
+    "worktree",
+    "usage"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "run": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/bin/server.mjs"],
+      "env": {
+        "RELAY_DECK_DATA_DIR": "${PLUGIN_DATA}",
+        "HARNESSES_MAX_WORKERS": "10"
+      }
+    }
+  }
+}
