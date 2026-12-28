@@ -10662,6 +10662,44 @@ function createUsageIo(
   return io;
 }
 
+function makeUsageKpiCard(options: {
+  label: string;
+  value: string;
+  sub?: string;
+  title?: string;
+  tone?: 'total' | 'in' | 'out' | 'cache';
+}): HTMLDivElement {
+  const card = document.createElement('div');
+  card.className = 'usage-kpi-card';
+  if (options.tone === 'total') card.classList.add('is-total');
+
+  const head = document.createElement('div');
+  head.className = 'usage-kpi-head';
+  if (options.tone && options.tone !== 'total') {
+    const dot = document.createElement('span');
+    dot.className = `usage-kpi-dot is-${options.tone}`;
+    dot.setAttribute('aria-hidden', 'true');
+    head.append(dot);
+  }
+  const label = document.createElement('span');
+  label.textContent = options.label;
+  head.append(label);
+
+  const value = document.createElement('div');
+  value.className = 'usage-kpi-val';
+  value.textContent = options.value;
+  if (options.title) value.title = options.title;
+
+  card.append(head, value);
+  if (options.sub) {
+    const sub = document.createElement('div');
+    sub.className = 'usage-kpi-sub';
+    sub.textContent = options.sub;
+    card.append(sub);
+  }
+  return card;
+}
+
 function makeUsageSummaryRow(options: {
   label: string;
   labelMeta?: string;
@@ -10672,25 +10710,37 @@ function makeUsageSummaryRow(options: {
   cacheReadTokens?: number;
   latestContextTokens?: number;
   extras?: string[];
+  tone?: UsageSourceShareTone;
 }): HTMLDivElement {
   const inputTokens = usageNum(options.inputTokens);
   const outputTokens = usageNum(options.outputTokens);
   const cacheReadTokens = usageNum(options.cacheReadTokens);
   const latestContextTokens = usageNum(options.latestContextTokens);
 
-  const row = document.createElement('div');
-  row.className = 'usage-summary-row';
+  const card = document.createElement('div');
+  card.className = 'usage-source-card';
+  if (options.tone) card.dataset.tone = options.tone;
 
+  // Zone A — Header
   const head = document.createElement('div');
-  head.className = 'usage-summary-head';
-  const label = document.createElement('span');
-  label.className = 'usage-summary-label';
-  label.textContent = options.label;
+  head.className = 'usage-sc-head';
+  const titleWrap = document.createElement('div');
+  titleWrap.className = 'usage-sc-title-wrap';
+  if (options.tone) {
+    const dot = document.createElement('span');
+    dot.className = `usage-sc-dot is-${options.tone}`;
+    dot.setAttribute('aria-hidden', 'true');
+    titleWrap.append(dot);
+  }
+  const title = document.createElement('span');
+  title.className = 'usage-sc-title';
+  title.textContent = options.label;
+  titleWrap.append(title);
   if (options.labelMeta) {
     const labelMeta = document.createElement('span');
     labelMeta.className = 'usage-summary-label-meta';
     labelMeta.textContent = options.labelMeta;
-    label.append(labelMeta);
+    titleWrap.append(labelMeta);
   }
   const status = document.createElement('span');
   status.className = options.active
@@ -10706,83 +10756,122 @@ function makeUsageSummaryRow(options: {
   } else {
     status.textContent = options.statusText;
   }
-  head.append(label, status);
+  head.append(titleWrap, status);
 
-  const line = document.createElement('div');
-  line.className = 'usage-summary-line';
-  const io = document.createElement('div');
-  io.className = 'usage-summary-io mono';
-  const input = document.createElement('span');
-  input.className = 'usage-summary-io-item';
-  input.textContent = `↑ ${formatExactNumber(inputTokens)} in`;
-  const output = document.createElement('span');
-  output.className = 'usage-summary-io-item';
-  output.textContent = `↓ ${formatExactNumber(outputTokens)} out`;
-  io.append(input, output);
-  line.append(io);
-
-  const metaParts: string[] = [];
+  // Zone B — Card total row
+  const srcTotal = inputTokens + cacheReadTokens + outputTokens;
+  const totalRow = document.createElement('div');
+  totalRow.className = 'usage-sc-total-row';
+  const totalLeft = document.createElement('div');
+  totalLeft.className = 'usage-sc-total-left';
+  const totalLabel = document.createElement('span');
+  totalLabel.className = 'usage-sc-total-label';
+  totalLabel.textContent = 'Total';
+  totalLeft.append(totalLabel);
+  const totalRight = document.createElement('div');
+  totalRight.className = 'usage-sc-total-right';
+  const totalVal = document.createElement('span');
+  totalVal.className = 'usage-sc-total-val mono';
+  totalVal.textContent = formatCompactNumber(srcTotal);
+  totalVal.title = `Total: ${formatExactNumber(srcTotal)} tokens`;
+  totalRight.append(totalVal);
   if (latestContextTokens > 0) {
-    metaParts.push(`ctx ${formatExactNumber(latestContextTokens)}`);
+    const ctx = document.createElement('span');
+    ctx.className = 'usage-sc-ctx mono';
+    ctx.textContent = `ctx ${formatCompactNumber(latestContextTokens)}`;
+    ctx.title = `Context: ${formatExactNumber(latestContextTokens)} tokens`;
+    totalRight.append(ctx);
   }
-  if (cacheReadTokens > 0) {
-    const cachePct = computeUsageCacheHitPct(inputTokens, cacheReadTokens);
-    const pctText = cachePct !== null ? ` (${cachePct.toFixed(1)}%)` : '';
-    metaParts.push(`cache ${formatExactNumber(cacheReadTokens)}${pctText}`);
-  }
-  if (options.extras && options.extras.length > 0) {
-    metaParts.push(...options.extras);
-  }
-  if (metaParts.length > 0) {
-    const extra = document.createElement('span');
-    extra.className = 'usage-summary-extra mono';
-    extra.textContent = metaParts.join(' · ');
-    line.append(extra);
-  }
+  totalRow.append(totalLeft, totalRight);
 
-  const compTotal = inputTokens + cacheReadTokens + outputTokens;
-  const comp = document.createElement('div');
-  comp.className = 'usage-summary-comp';
-  comp.setAttribute(
+  // Zone C — Fresh input vs output balance bar (cache is never part of this bar)
+  const ioTotal = inputTokens + outputTokens;
+  const inShare = formatUsageSharePct(inputTokens, ioTotal);
+  const outShare = formatUsageSharePct(outputTokens, ioTotal);
+  const meter = document.createElement('div');
+  meter.className = 'usage-sc-meter';
+  const meterLabels = document.createElement('div');
+  meterLabels.className = 'usage-sc-meter-labels mono';
+  meterLabels.title = `Input: ${formatExactNumber(inputTokens)} (${inShare}) · Output: ${formatExactNumber(
+    outputTokens,
+  )} (${outShare})`;
+  const inLabel = document.createElement('span');
+  inLabel.className = 'usage-sc-io-in';
+  inLabel.append(document.createTextNode(`↑ ${formatCompactNumber(inputTokens)} in`));
+  const inPct = document.createElement('span');
+  inPct.className = 'usage-sc-io-pct';
+  inPct.textContent = ` ${inShare}`;
+  inLabel.append(inPct);
+  const outLabel = document.createElement('span');
+  outLabel.className = 'usage-sc-io-out';
+  const outPct = document.createElement('span');
+  outPct.className = 'usage-sc-io-pct';
+  outPct.textContent = `${outShare} `;
+  outLabel.append(outPct, document.createTextNode(`↓ ${formatCompactNumber(outputTokens)} out`));
+  meterLabels.append(inLabel, outLabel);
+
+  const ioBar = document.createElement('div');
+  ioBar.className = 'usage-io-bar';
+  ioBar.setAttribute('role', 'img');
+  ioBar.setAttribute(
     'aria-label',
-    `New input ${formatExactNumber(inputTokens)}, cache read ${formatExactNumber(cacheReadTokens)}, output ${formatExactNumber(outputTokens)}`,
+    `Fresh input ${formatExactNumber(inputTokens)} (${inShare}), output ${formatExactNumber(
+      outputTokens,
+    )} (${outShare})`,
   );
-  const compTitleParts: string[] = [];
-  if (compTotal > 0) {
+  ioBar.title = meterLabels.title;
+  if (ioTotal > 0) {
     if (inputTokens > 0) {
-      compTitleParts.push(
-        `New input ${formatUsageSharePct(inputTokens, compTotal)} (${formatExactNumber(inputTokens)})`,
-      );
-    }
-    if (cacheReadTokens > 0) {
-      compTitleParts.push(
-        `Cache ${formatUsageSharePct(cacheReadTokens, compTotal)} (${formatExactNumber(cacheReadTokens)})`,
-      );
+      const seg = document.createElement('div');
+      seg.className = 'usage-io-seg is-in';
+      seg.style.width = `${((inputTokens / ioTotal) * 100).toFixed(3)}%`;
+      seg.title = `Fresh input: ${formatExactNumber(inputTokens)} (${inShare})`;
+      ioBar.append(seg);
     }
     if (outputTokens > 0) {
-      compTitleParts.push(
-        `Output ${formatUsageSharePct(outputTokens, compTotal)} (${formatExactNumber(outputTokens)})`,
-      );
+      const seg = document.createElement('div');
+      seg.className = 'usage-io-seg is-out';
+      seg.style.width = `${((outputTokens / ioTotal) * 100).toFixed(3)}%`;
+      seg.title = `Output: ${formatExactNumber(outputTokens)} (${outShare})`;
+      ioBar.append(seg);
     }
   }
-  if (compTitleParts.length > 0) comp.title = compTitleParts.join(' · ');
-  const addCompSegment = (count: number, className: string, segmentLabel: string): void => {
-    if (count <= 0 || compTotal <= 0) return;
-    const segment = document.createElement('div');
-    segment.className = `usage-comp-seg ${className}`;
-    segment.style.width = `${((count / compTotal) * 100).toFixed(3)}%`;
-    segment.title = `${segmentLabel}: ${formatExactNumber(count)} (${formatUsageSharePct(
-      count,
-      compTotal,
-    )})`;
-    comp.append(segment);
-  };
-  addCompSegment(inputTokens, 'usage-comp-new', 'New input');
-  addCompSegment(cacheReadTokens, 'usage-comp-cache', 'Cache read');
-  addCompSegment(outputTokens, 'usage-comp-output', 'Output');
+  meter.append(meterLabels, ioBar);
 
-  row.append(head, line, comp);
-  return row;
+  // Zone D — Dedicated cache hit meter
+  const cachePct = computeUsageCacheHitPct(inputTokens, cacheReadTokens);
+  const cache = document.createElement('div');
+  cache.className = 'usage-sc-cache';
+  if (cacheReadTokens > 0 || cachePct !== null) {
+    const cacheLabels = document.createElement('div');
+    cacheLabels.className = 'usage-sc-meter-labels mono';
+    const cacheLabel = document.createElement('span');
+    cacheLabel.textContent = `Cache ${formatCompactNumber(cacheReadTokens)}`;
+    cacheLabel.title = `Cache read: ${formatExactNumber(cacheReadTokens)} tokens`;
+    const cachePctEl = document.createElement('span');
+    cachePctEl.className = 'usage-sc-cache-pct';
+    const cachePctValue = cachePct ?? 0;
+    cachePctEl.textContent = `${cachePctValue.toFixed(1)}% hit`;
+    cacheLabels.append(cacheLabel, cachePctEl);
+    const track = document.createElement('div');
+    track.className = 'usage-cache-track';
+    track.title = `Cache read: ${formatExactNumber(cacheReadTokens)} tokens (${cachePctValue.toFixed(
+      1,
+    )}% hit rate)`;
+    const fill = document.createElement('div');
+    fill.className = 'usage-cache-fill';
+    fill.style.width = `${Math.min(100, Math.max(0, cachePctValue)).toFixed(1)}%`;
+    track.append(fill);
+    cache.append(cacheLabels, track);
+  } else {
+    const empty = document.createElement('span');
+    empty.className = 'usage-sc-empty';
+    empty.textContent = 'No cache reads yet';
+    cache.append(empty);
+  }
+
+  card.append(head, totalRow, meter, cache);
+  return card;
 }
 
 interface UsageSourceAggregate {
@@ -11441,15 +11530,69 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
     { name: 'DSH', shortLabel: 'DSH', tone: 'dsh', aggregate: dshAgg },
     { name: 'Other', shortLabel: 'Other', tone: 'other', aggregate: otherAgg },
   ];
-  const totalShareTokens = sourceShareEntries.reduce(
-    (sum, entry) => sum + usageAggregateShareWeight(entry.aggregate),
-    0,
+  const grandAgg = combineUsageAggregates(agyAgg, dshAgg, otherAgg);
+  const grandIn = grandAgg.input_tokens;
+  const grandOut = grandAgg.output_tokens;
+  const grandCache = grandAgg.cache_read_tokens;
+  const composedGrandTotal = grandIn + grandCache + grandOut;
+  const grandTotal = composedGrandTotal > 0 ? composedGrandTotal : grandAgg.total_tokens;
+  const nonCacheTotal = grandIn + grandOut;
+  const overallCacheHit = computeUsageCacheHitPct(grandIn, grandCache);
+  const workerRuns = dshRunCount + otherRunCount;
+  const grandTotalSub = [
+    agySteps > 0 ? usageStepLabel(Math.round(agySteps)) : '',
+    workerRuns > 0 ? runStatusText(workerRuns) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const kpiStrip = document.createElement('div');
+  kpiStrip.className = 'usage-kpi-strip';
+  kpiStrip.append(
+    makeUsageKpiCard({
+      label: 'Total tokens',
+      value: formatCompactNumber(grandTotal),
+      sub: grandTotalSub,
+      title: `Total: ${formatExactNumber(grandTotal)} tokens`,
+      tone: 'total',
+    }),
+    makeUsageKpiCard({
+      label: 'Fresh input',
+      value: formatCompactNumber(grandIn),
+      sub: `${nonCacheTotal > 0 ? formatUsageSharePct(grandIn, nonCacheTotal) : '—'} of I/O`,
+      title: `Fresh input: ${formatExactNumber(grandIn)} tokens`,
+      tone: 'in',
+    }),
+    makeUsageKpiCard({
+      label: 'Output',
+      value: formatCompactNumber(grandOut),
+      sub: `${nonCacheTotal > 0 ? formatUsageSharePct(grandOut, nonCacheTotal) : '—'} of I/O`,
+      title: `Output: ${formatExactNumber(grandOut)} tokens`,
+      tone: 'out',
+    }),
+    makeUsageKpiCard({
+      label: 'Cache read',
+      value: formatCompactNumber(grandCache),
+      sub:
+        overallCacheHit !== null
+          ? `${overallCacheHit.toFixed(1)}% hit rate`
+          : 'No cache',
+      title: `Cache read: ${formatExactNumber(grandCache)} tokens`,
+      tone: 'cache',
+    }),
   );
-  if (totalShareTokens > 0) {
+  el.usageSummaryBlock.append(kpiStrip);
+
+  if (
+    sourceShareEntries.filter((entry) => usageAggregateShareWeight(entry.aggregate) > 0).length >= 2
+  ) {
     el.usageSummaryBlock.append(makeUsageSourceShareBar(sourceShareEntries));
   }
+
+  const sourceGrid = document.createElement('div');
+  sourceGrid.className = 'usage-source-grid';
   if (agyHasData) {
-    el.usageSummaryBlock.append(
+    sourceGrid.append(
       makeUsageSummaryRow({
         label: 'Gemini (AGY)',
         active: anyAgyActive,
@@ -11458,6 +11601,7 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
         outputTokens: agyAgg.output_tokens,
         cacheReadTokens: agyAgg.cache_read_tokens,
         latestContextTokens: agyContextTokens,
+        tone: 'agy',
       }),
     );
   }
@@ -11466,7 +11610,7 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
       workerModels.filter(isDshWorkerModel),
       dshWorkerRuns,
     );
-    el.usageSummaryBlock.append(
+    sourceGrid.append(
       makeUsageSummaryRow({
         label: dshSummary.label,
         labelMeta: dshSummary.labelMeta,
@@ -11476,11 +11620,12 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
         outputTokens: dshAgg.output_tokens,
         cacheReadTokens: dshAgg.cache_read_tokens,
         latestContextTokens: 0,
+        tone: 'dsh',
       }),
     );
   }
   if (otherHasData) {
-    el.usageSummaryBlock.append(
+    sourceGrid.append(
       makeUsageSummaryRow({
         label: 'Other',
         active: otherActive,
@@ -11489,8 +11634,12 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
         outputTokens: otherAgg.output_tokens,
         cacheReadTokens: otherAgg.cache_read_tokens,
         latestContextTokens: 0,
+        tone: 'other',
       }),
     );
+  }
+  if (sourceGrid.childElementCount > 0) {
+    el.usageSummaryBlock.append(sourceGrid);
   }
   el.usageSummaryBlock.hidden = el.usageSummaryBlock.childElementCount === 0;
 
