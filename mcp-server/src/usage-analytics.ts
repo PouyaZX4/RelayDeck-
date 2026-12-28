@@ -431,6 +431,10 @@ function buildJobRollup(
     typeof (job as { effectiveGenerationMs?: (nowMs?: number) => number | null }).effectiveGenerationMs === "function"
       ? (job as { effectiveGenerationMs: (nowMs?: number) => number | null }).effectiveGenerationMs(now)
       : job.generation_ms;
+  const tpsGenMs =
+    typeof (job as { effectiveTpsGenerationMs?: (nowMs?: number) => number | null }).effectiveTpsGenerationMs === "function"
+      ? (job as { effectiveTpsGenerationMs: (nowMs?: number) => number | null }).effectiveTpsGenerationMs(now)
+      : liveGenMs;
   const finalAttemptOutputTokens =
     finiteNumber(job.final_attempt_usage?.output_tokens) ??
     finiteNumber(usage?.output_tokens);
@@ -440,7 +444,7 @@ function buildJobRollup(
       started_at_ms: job.started_at_ms,
       run_started_at_ms: job.run_started_at_ms,
       first_token_at_ms: job.first_token_at_ms,
-      generation_ms: liveGenMs,
+      generation_ms: tpsGenMs,
       finished_at_ms: job.finished_at_ms,
       last_event_at_ms: job.last_event_at_ms,
       event_count: effectiveEventCount > 0 ? effectiveEventCount : undefined,

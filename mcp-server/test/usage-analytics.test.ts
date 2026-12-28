@@ -298,6 +298,53 @@ test("generation_ms excludes tool execution pauses for accurate LLM TPS", () => 
   assert.equal(summary.output_tps, 100);
 });
 
+test("live output_tps freezes mid-step while output_tokens is unchanged", () => {
+  let now = 1_000;
+  const manager = new JobManager({ now: () => now, env: {}, maxWorkers: 1 });
+  const job = manager.createJob({
+    prompt: "step-batched tps",
+    label: "frozen-tps",
+    backend: "dsh",
+    harness_id: "dsh",
+    model: "deepseek-flash",
+    reasoning_effort: null,
+    workdir: null,
+    worktree: null,
+  });
+  job.status = "running";
+  job.markFirstToken();
+
+  now = 2_000;
+  job.setUsage({ output_tokens: 150 });
+  assert.equal(job.summary(now).output_tps, 150);
+  assert.equal(job.summary(now).generation_ms, 1_000);
+
+  // 60s later, still mid-step with no new output_tokens snapshot.
+  now = 61_000;
+  assert.equal(job.summary(now).generation_ms, 60_000);
+  assert.equal(job.summary(now).output_tps, 150);
+
+  // Repeating the same count must not refresh the frozen TPS snapshot.
+  job.setUsage({ output_tokens: 150 });
+  assert.equal(job.summary(now).output_tps, 150);
+
+  // Live analytics uses the frozen TPS window while the job is running.
+  const liveAnalytics = computeUsageAnalytics([job], { now });
+  assert.equal((liveAnalytics.totals as Record<string, any>).avg_tps, 150);
+  assert.equal(liveAnalytics.recent_runs[0]?.output_tps, 150);
+
+  // A new output snapshot at the 60s mark updates TPS against 60s.
+  job.setUsage({ output_tokens: 10_000 });
+  assert.equal(job.summary(now).output_tps, 166.7);
+
+  // Terminal jobs use the full final generation duration.
+  now = 71_000;
+  job.finished_at_ms = now;
+  job.status = "done";
+  assert.equal(job.summary(now).generation_ms, 70_000);
+  assert.equal(job.summary(now).output_tps, 142.9);
+});
+
 test("beginNewAttempt resets per-attempt timing and preserves failed-attempt usage", () => {
   let now = 10_000;
   const manager = new JobManager({ now: () => now, env: {}, maxWorkers: 1 });

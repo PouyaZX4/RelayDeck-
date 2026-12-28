@@ -208,6 +208,7 @@ export class Job implements StreamSink {
   first_token_at_ms: number | null = null;
   generation_ms: number | null = null;
   private genSpanStartMs: number | null = null;
+  private usageOutputGenMs: number | null = null;
   final_output: string | null = null;
   error: string | null = null;
   exit_code: number | null = null;
@@ -404,8 +405,20 @@ export class Job implements StreamSink {
 
   setUsage(usage: TokenUsage | null | undefined): void {
     if (!usage) return;
+    const prevOut = this.currentAttemptUsage?.output_tokens ?? 0;
     this.currentAttemptUsage = { ...usage };
     this.usage = addUsageTotals(this.committedUsage, this.currentAttemptUsage);
+    const nextOut = usage.output_tokens;
+    if (
+      typeof nextOut === "number" &&
+      Number.isFinite(nextOut) &&
+      nextOut > prevOut
+    ) {
+      const genSnapshot = this.effectiveGenerationMs();
+      if (genSnapshot !== null) {
+        this.usageOutputGenMs = genSnapshot;
+      }
+    }
   }
 
   get final_attempt_usage(): TokenUsage | null {
@@ -450,6 +463,7 @@ export class Job implements StreamSink {
     this.first_token_at_ms = null;
     this.generation_ms = null;
     this.genSpanStartMs = null;
+    this.usageOutputGenMs = null;
     this.run_started_at_ms = now;
     this.liveTurnHandle = null;
     this.interruptingPreserveSession = false;
@@ -484,6 +498,20 @@ export class Job implements StreamSink {
         : 0;
     const total = (this.generation_ms ?? 0) + active;
     return total > 0 ? Math.round(total) : null;
+  }
+
+  /**
+   * Generation duration matching the last received `output_tokens` snapshot.
+   * While a step-batched worker (e.g. DSH one-shot) is running a new step,
+   * live `generation_ms` keeps ticking while `output_tokens` stays at the
+   * prior step's total; freezing the TPS denominator prevents fake 1-9 tok/s
+   * decay mid-step. Terminal jobs always use the full final generation duration.
+   */
+  effectiveTpsGenerationMs(now: number = this.now()): number | null {
+    if (!isTerminalStatus(this._status) && this.usageOutputGenMs !== null) {
+      return this.usageOutputGenMs;
+    }
+    return this.effectiveGenerationMs(now);
   }
 
   setChild(child: ChildProcess | null): void {
@@ -529,7 +557,7 @@ export class Job implements StreamSink {
         started_at_ms: this.started_at_ms,
         run_started_at_ms: this.run_started_at_ms,
         first_token_at_ms: this.first_token_at_ms,
-        generation_ms: genMs,
+        generation_ms: this.effectiveTpsGenerationMs(now),
         finished_at_ms: this.finished_at_ms,
         event_count: Math.max(this.lastSeq, this.events.length),
         events: this.events,

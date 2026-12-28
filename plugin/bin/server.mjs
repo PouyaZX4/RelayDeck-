@@ -21351,6 +21351,7 @@ function buildJobRollup(job, now) {
     Array.isArray(job.events) ? job.events.length : 0
   );
   const liveGenMs = typeof job.effectiveGenerationMs === "function" ? job.effectiveGenerationMs(now) : job.generation_ms;
+  const tpsGenMs = typeof job.effectiveTpsGenerationMs === "function" ? job.effectiveTpsGenerationMs(now) : liveGenMs;
   const finalAttemptOutputTokens = finiteNumber(job.final_attempt_usage?.output_tokens) ?? finiteNumber(usage?.output_tokens);
   const telemetry = computeJobTelemetry(
     {
@@ -21358,7 +21359,7 @@ function buildJobRollup(job, now) {
       started_at_ms: job.started_at_ms,
       run_started_at_ms: job.run_started_at_ms,
       first_token_at_ms: job.first_token_at_ms,
-      generation_ms: liveGenMs,
+      generation_ms: tpsGenMs,
       finished_at_ms: job.finished_at_ms,
       last_event_at_ms: job.last_event_at_ms,
       event_count: effectiveEventCount > 0 ? effectiveEventCount : void 0,
@@ -21851,6 +21852,7 @@ var Job = class {
   first_token_at_ms = null;
   generation_ms = null;
   genSpanStartMs = null;
+  usageOutputGenMs = null;
   final_output = null;
   error = null;
   exit_code = null;
@@ -22018,8 +22020,16 @@ var Job = class {
   }
   setUsage(usage) {
     if (!usage) return;
+    const prevOut = this.currentAttemptUsage?.output_tokens ?? 0;
     this.currentAttemptUsage = { ...usage };
     this.usage = addUsageTotals(this.committedUsage, this.currentAttemptUsage);
+    const nextOut = usage.output_tokens;
+    if (typeof nextOut === "number" && Number.isFinite(nextOut) && nextOut > prevOut) {
+      const genSnapshot = this.effectiveGenerationMs();
+      if (genSnapshot !== null) {
+        this.usageOutputGenMs = genSnapshot;
+      }
+    }
   }
   get final_attempt_usage() {
     return this.currentAttemptUsage ? { ...this.currentAttemptUsage } : null;
@@ -22057,6 +22067,7 @@ var Job = class {
     this.first_token_at_ms = null;
     this.generation_ms = null;
     this.genSpanStartMs = null;
+    this.usageOutputGenMs = null;
     this.run_started_at_ms = now;
     this.liveTurnHandle = null;
     this.interruptingPreserveSession = false;
@@ -22084,6 +22095,19 @@ var Job = class {
     const active = this.genSpanStartMs !== null && !isTerminalStatus(this._status) ? Math.max(0, now - this.genSpanStartMs) : 0;
     const total = (this.generation_ms ?? 0) + active;
     return total > 0 ? Math.round(total) : null;
+  }
+  /**
+   * Generation duration matching the last received `output_tokens` snapshot.
+   * While a step-batched worker (e.g. DSH one-shot) is running a new step,
+   * live `generation_ms` keeps ticking while `output_tokens` stays at the
+   * prior step's total; freezing the TPS denominator prevents fake 1-9 tok/s
+   * decay mid-step. Terminal jobs always use the full final generation duration.
+   */
+  effectiveTpsGenerationMs(now = this.now()) {
+    if (!isTerminalStatus(this._status) && this.usageOutputGenMs !== null) {
+      return this.usageOutputGenMs;
+    }
+    return this.effectiveGenerationMs(now);
   }
   setChild(child) {
     this.child = child;
@@ -22124,7 +22148,7 @@ var Job = class {
         started_at_ms: this.started_at_ms,
         run_started_at_ms: this.run_started_at_ms,
         first_token_at_ms: this.first_token_at_ms,
-        generation_ms: genMs,
+        generation_ms: this.effectiveTpsGenerationMs(now),
         finished_at_ms: this.finished_at_ms,
         event_count: Math.max(this.lastSeq, this.events.length),
         events: this.events,
