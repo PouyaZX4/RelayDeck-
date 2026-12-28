@@ -24738,11 +24738,13 @@ function extractChildLinks(parentId, parsed, brainIds, alreadyLinked) {
     for (const spec of event.invoke_subagents) {
       pending.push(spec);
     }
+    if (pending.length === 0) continue;
     const scanText = event.scan_text;
     if (scanText === null) continue;
     const pattern = new RegExp(UUID_PATTERN.source, UUID_PATTERN.flags);
     let match;
     while ((match = pattern.exec(scanText)) !== null) {
+      if (pending.length === 0) break;
       const uuidLower = match[0].toLowerCase();
       if (!brainIds.has(uuidLower)) continue;
       if (uuidLower === parentLower) continue;

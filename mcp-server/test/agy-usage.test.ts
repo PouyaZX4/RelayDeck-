@@ -11,6 +11,7 @@ const GRANDCHILD_ID = "33333333-3333-4333-8333-333333333333";
 const UNKNOWN_ID = "44444444-4444-4444-8444-444444444444";
 const CONV_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const CONV_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const CONV_C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
 function fixture(t: TestContext): { dir: string; brainDir: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-usage-"));
@@ -776,4 +777,109 @@ test("model_breakdown splits per-model usage within one conversation", (t) => {
       cache_hit_pct: 33.3,
     },
   ]);
+});
+
+test("referenced brain UUIDs without invoke_subagent do not steal main conversations", (t) => {
+  clearAgyUsageCache();
+  const { brainDir: mentionBrainDir } = fixture(t);
+  writeTranscript(mentionBrainDir, CONV_A, [
+    userInput("Mention B", "2026-08-01T00:00:00.000Z"),
+    plannerStep({
+      created_at: "2026-08-01T00:00:01.000Z",
+      input_tokens: 10,
+      output_tokens: 1,
+    }),
+    genericStep(
+      `CheckTasks output: ${CONV_B}`,
+      "2026-08-01T00:00:02.000Z",
+    ),
+  ]);
+  writeTranscript(mentionBrainDir, CONV_B, [
+    userInput("Independent B", "2026-08-01T00:00:03.000Z"),
+    plannerStep({
+      created_at: "2026-08-01T00:00:04.000Z",
+      input_tokens: 10,
+      output_tokens: 2,
+    }),
+  ]);
+
+  const mentioned = computeAgyUsage({
+    env: {},
+    brainDir: mentionBrainDir,
+    range: "all",
+    now_ms: Date.parse("2026-08-02T00:00:00.000Z"),
+  });
+  assert.equal(mentioned.totals.conversation_count, 2);
+  assert.equal(mentioned.totals.subagent_count, 0);
+  assert.equal(mentioned.conversations.length, 2);
+  assert.deepEqual(
+    mentioned.conversations.map((row) => row.conversation_id).sort(),
+    [CONV_A, CONV_B],
+  );
+  for (const conversation of mentioned.conversations) {
+    assert.equal(conversation.kind, "main");
+    assert.equal(conversation.parent_conversation_id, null);
+    assert.deepEqual(conversation.subagents, []);
+  }
+
+  clearAgyUsageCache();
+  const { brainDir: pairedBrainDir } = fixture(t);
+  writeTranscript(pairedBrainDir, CONV_A, [
+    userInput("Spawn paired child", "2026-08-01T00:00:00.000Z"),
+    plannerStep({
+      created_at: "2026-08-01T00:00:01.000Z",
+      content: "spawning",
+      tool_calls: [
+        {
+          name: "invoke_subagent",
+          args: { Role: "Paired Child", TypeName: "paired_child" },
+        },
+      ],
+    }),
+    genericStep(CONV_B, "2026-08-01T00:00:02.000Z"),
+    genericStep(CONV_C, "2026-08-01T00:00:03.000Z"),
+  ]);
+  writeTranscript(pairedBrainDir, CONV_B, [
+    userInput("Paired child", "2026-08-01T00:00:04.000Z"),
+    plannerStep({
+      created_at: "2026-08-01T00:00:05.000Z",
+      input_tokens: 5,
+      output_tokens: 1,
+    }),
+  ]);
+  writeTranscript(pairedBrainDir, CONV_C, [
+    userInput("Independent C", "2026-08-01T00:00:06.000Z"),
+    plannerStep({
+      created_at: "2026-08-01T00:00:07.000Z",
+      input_tokens: 5,
+      output_tokens: 1,
+    }),
+  ]);
+
+  const paired = computeAgyUsage({
+    env: {},
+    brainDir: pairedBrainDir,
+    range: "all",
+    now_ms: Date.parse("2026-08-02T00:00:00.000Z"),
+  });
+  assert.equal(paired.totals.conversation_count, 2);
+  assert.equal(paired.totals.subagent_count, 1);
+  assert.deepEqual(
+    paired.conversations.map((row) => row.conversation_id).sort(),
+    [CONV_A, CONV_C],
+  );
+  const parent = paired.conversations.find(
+    (row) => row.conversation_id === CONV_A,
+  );
+  assert.ok(parent);
+  assert.equal(parent.subagents.length, 1);
+  assert.equal(parent.subagents[0]!.conversation_id, CONV_B);
+  assert.equal(parent.subagents[0]!.role, "Paired Child");
+  const unrelated = paired.conversations.find(
+    (row) => row.conversation_id === CONV_C,
+  );
+  assert.ok(unrelated);
+  assert.equal(unrelated.kind, "main");
+  assert.equal(unrelated.parent_conversation_id, null);
+  assert.deepEqual(unrelated.subagents, []);
 });
