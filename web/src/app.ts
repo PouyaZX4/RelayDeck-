@@ -61,6 +61,7 @@ interface JobUsage {
   input_tokens?: number;
   output_tokens?: number;
   cache_read_tokens?: number;
+  cache_creation_tokens?: number;
   reasoning_tokens?: number;
   total_tokens?: number;
 }
@@ -11011,7 +11012,88 @@ function isUsageRunActive(run: UsageWorkerRun): boolean {
   return run.status === 'running' || run.status === 'queued';
 }
 
-function makeUsageBreakdownRow(row: AgyModelBreakdownRow): HTMLDivElement {
+interface UsageWorkerModelEffortRow {
+  key: string;
+  source: string;
+  model: string;
+  effort: string;
+  run_count: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  total_tokens: number;
+  cache_hit_pct: number | null;
+}
+
+function usageRunUncachedInput(run: UsageWorkerRun): number {
+  const usage = run.usage;
+  if (!usage) return 0;
+  const rawIn = usageNum(usage.input_tokens);
+  const cacheRead = usageNum(usage.cache_read_tokens);
+  const cacheCreation = usageNum(usage.cache_creation_tokens);
+  const backend = (run.backend || '').toLowerCase();
+  if (cacheRead > rawIn) return rawIn + cacheCreation;
+  if (backend === 'codex' || backend === 'gemini' || backend === 'copilot') {
+    return Math.max(0, rawIn - cacheRead) + cacheCreation;
+  }
+  return rawIn + cacheCreation;
+}
+
+function aggregateWorkerRunsByModelEffort(
+  runs: UsageWorkerRun[],
+): UsageWorkerModelEffortRow[] {
+  const buckets = new Map<string, UsageWorkerModelEffortRow>();
+  for (const run of runs) {
+    const dsh = isDshWorkerModel(run);
+    const source = dsh
+      ? 'dsh'
+      : (run.harness_id || run.backend || 'worker').toLowerCase();
+    const model = (run.model || run.harness_id || source).trim();
+    const effort = (run.reasoning_effort || '').trim().toLowerCase();
+    const key = `${source}\0${model}\0${effort}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = {
+        key,
+        source,
+        model,
+        effort,
+        run_count: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_read_tokens: 0,
+        total_tokens: 0,
+        cache_hit_pct: null,
+      };
+      buckets.set(key, bucket);
+    }
+    const usage = run.usage;
+    const uncachedIn = usageRunUncachedInput(run);
+    const cacheRead = usageNum(usage?.cache_read_tokens);
+    const out = usageNum(usage?.output_tokens);
+    const total =
+      typeof run.total_tokens === 'number' && Number.isFinite(run.total_tokens)
+        ? run.total_tokens
+        : uncachedIn + cacheRead + out;
+    bucket.run_count += 1;
+    bucket.input_tokens += uncachedIn;
+    bucket.output_tokens += out;
+    bucket.cache_read_tokens += cacheRead;
+    bucket.total_tokens += total;
+  }
+  for (const bucket of buckets.values()) {
+    bucket.cache_hit_pct = computeUsageCacheHitPct(
+      bucket.input_tokens,
+      bucket.cache_read_tokens,
+    );
+  }
+  return [...buckets.values()].sort((a, b) => b.total_tokens - a.total_tokens);
+}
+
+function makeUsageBreakdownRow(
+  row: AgyModelBreakdownRow,
+  countText?: string,
+): HTMLDivElement {
   const elRow = document.createElement('div');
   elRow.className = 'usage-session-row usage-session-model-row';
   const rowInput = usageNum(row.input_tokens);
@@ -11029,7 +11111,7 @@ function makeUsageBreakdownRow(row: AgyModelBreakdownRow): HTMLDivElement {
   sep.textContent = '·';
   const steps = document.createElement('span');
   steps.className = 'usage-session-muted mono';
-  steps.textContent = usageStepLabel(usageNum(row.step_count));
+  steps.textContent = countText ?? usageStepLabel(usageNum(row.step_count));
   left.append(model, sep, steps);
 
   const right = createUsageIo(
@@ -11525,6 +11607,25 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
       const linkedWorkers = linkedWorkersByConversation.get(conv.conversation_id) ?? [];
       if (linkedWorkers.length > 0) {
         const allDsh = linkedWorkers.every(isDshWorkerModel);
+        for (const item of aggregateWorkerRunsByModelEffort(linkedWorkers)) {
+          body.append(
+            makeUsageBreakdownRow(
+              {
+                model: item.effort ? `${item.model} · ${item.effort}` : item.model,
+                step_count: item.run_count,
+                input_tokens: item.input_tokens,
+                cache_read_tokens: item.cache_read_tokens,
+                output_tokens: item.output_tokens,
+                prompt_tokens: item.input_tokens + item.cache_read_tokens,
+                total_tokens: item.total_tokens,
+                cache_hit_pct: item.cache_hit_pct,
+              },
+              item.run_count === 1
+                ? t('usage.run_singular')
+                : t('usage.runs_pill', { count: formatCompactNumber(item.run_count) }),
+            ),
+          );
+        }
         body.append(
           makeUsageWorkersGroup({
             groupKey: `${conv.conversation_id || key}::workers`,
@@ -11589,8 +11690,32 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
       cache_hit_pct: cacheHit,
     });
   }
+  const aggregatedWorkerRows = aggregateWorkerRunsByModelEffort(allWorkerRuns);
+  const coveredWorkerModelKeys = new Set<string>();
+  for (const item of aggregatedWorkerRows) {
+    coveredWorkerModelKeys.add(`${item.source}\0${item.model}`);
+    modelRows.push({
+      model: item.effort ? `${item.model} · ${item.effort}` : item.model,
+      source: item.source,
+      reasoning_efforts: [],
+      input_tokens: item.input_tokens,
+      output_tokens: item.output_tokens,
+      cache_read_tokens: item.cache_read_tokens,
+      total_tokens: item.total_tokens,
+      cache_hit_pct: item.cache_hit_pct,
+    });
+  }
   for (const workerModel of workerModels) {
     const dsh = isDshWorkerModel(workerModel);
+    const source = dsh
+      ? 'dsh'
+      : (workerModel.harness_id || workerModel.backend || 'worker').toLowerCase();
+    const coverageModelKey = (
+      workerModel.model ||
+      workerModel.harness_id ||
+      source
+    ).trim();
+    if (coveredWorkerModelKeys.has(`${source}\0${coverageModelKey}`)) continue;
     const newIn = usageNum(workerModel.uncached_input_tokens ?? workerModel.input_tokens);
     const cacheRead = usageNum(workerModel.cache_read_tokens);
     const cacheHit =
@@ -11604,9 +11729,7 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
     ]);
     modelRows.push({
       model: workerModel.model || workerModel.harness_id,
-      source: dsh
-        ? 'dsh'
-        : (workerModel.harness_id || workerModel.backend || 'worker').toLowerCase(),
+      source,
       reasoning_efforts: efforts,
       input_tokens: newIn,
       output_tokens: usageNum(workerModel.output_tokens),

@@ -527,6 +527,9 @@ function applyPreset(config, defaults, preset, options) {
     profile.harness = 'dsh';
     profile.model = dshChoice.model;
     profile.label = dshChoice.label || `DSH · ${dshChoice.model}`;
+    profile.supportedEfforts = ['medium', 'high', 'max'];
+    profile.allowedEfforts = ['medium', 'high', 'max'];
+    profile.defaultEffort = 'high';
 
     next.defaultExecutionProfile = 'dsh-default';
     next.policy.agyOrchestratorMode = 'external-executor';
