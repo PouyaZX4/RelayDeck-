@@ -1,7 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="144" height="144" fill="currentColor" style="color:rgb(237, 237, 237)">
-  <g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 32 H29 V17 H36 M29 32 H36 M29 32 V47 H36"/></g>
-  <circle cx="14" cy="32" r="6" fill="currentColor"/>
-  <rect x="37" y="13" width="19" height="8" rx="4" fill="currentColor"/>
-  <rect x="37" y="28" width="19" height="8" rx="4" fill="currentColor"/>
-  <rect x="37" y="43" width="19" height="8" rx="4" fill="currentColor"/>
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 64 64"
+     fill="none">
+
+  <!-- Background -->
+  <rect width="64" height="64"
+        rx="15" fill="#0f172a"/>
+
+  <!-- Relay connections -->
+  <path d="M19 32 H29 V17 H36
+           M29 32 H36
+           M29 32 V47 H36"
+        stroke="#2dd4bf"
+        stroke-width="4"
+        stroke-linecap="round"
+        stroke-linejoin="round"/>
+
+  <!-- Planner node -->
+  <circle cx="14" cy="32" r="6"
+          fill="#818cf8"/>
+
+  <circle cx="14" cy="32" r="2"
+          fill="#e0e7ff"/>
+
+  <!-- Worker lanes -->
+  <rect x="37" y="13" width="19" height="8"
+        rx="4" fill="#2dd4bf"/>
+
+  <rect x="37" y="28" width="19" height="8"
+        rx="4" fill="#2dd4bf"/>
+
+  <rect x="37" y="43" width="19" height="8"
+        rx="4" fill="#2dd4bf"/>
+
 </svg>
