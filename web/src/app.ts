@@ -10874,105 +10874,6 @@ function makeUsageSummaryRow(options: {
   return card;
 }
 
-function makeUsageChatCtxCard(
-  conversations: AgyConversationUsageRow[],
-): HTMLDivElement | null {
-  if (conversations.length === 0) return null;
-
-  const ranked = conversations
-    .map((conv) => {
-      const title =
-        conv.title ||
-        (conv.conversation_id
-          ? t('rail.conversation_fallback', { id: conv.conversation_id.slice(0, 8) })
-          : t('usage.agent_role_main'));
-      const cacheRead = usageNum(conv.subtree_cache_read_tokens ?? conv.cache_read_tokens);
-      const freshIn = usageNum(conv.subtree_input_tokens ?? conv.input_tokens);
-      const latestCtx = Math.max(
-        usageNum(conv.latest_context_tokens),
-        ...(conv.subagents ?? []).map((s) => usageNum(s.latest_context_tokens)),
-      );
-      const hitPct = computeUsageCacheHitPct(freshIn, cacheRead);
-      return { title, cacheRead, freshIn, latestCtx, hitPct };
-    })
-    .sort((a, b) => b.cacheRead - a.cacheRead || b.latestCtx - a.latestCtx);
-
-  const maxCache = Math.max(0, ...ranked.map((r) => r.cacheRead));
-
-  const card = document.createElement('div');
-  card.className = 'usage-chat-ctx-card';
-
-  const head = document.createElement('div');
-  head.className = 'usage-chat-ctx-head';
-  const title = document.createElement('span');
-  title.className = 'usage-chat-ctx-title';
-  title.textContent = 'Context & cache by chat';
-  const meta = document.createElement('span');
-  meta.className = 'usage-chat-ctx-meta mono';
-  meta.textContent = ranked.length === 1 ? '1 chat' : `${ranked.length} chats`;
-  head.append(title, meta);
-
-  const list = document.createElement('div');
-  list.className = 'usage-chat-ctx-list';
-
-  ranked.forEach((item, index) => {
-    const row = document.createElement('div');
-    row.className = 'usage-chat-ctx-row';
-    row.title = `${item.title} — Cache read: ${formatExactNumber(item.cacheRead)} tokens · Fresh input: ${formatExactNumber(
-      item.freshIn,
-    )} tokens · Hit: ${item.hitPct !== null ? `${item.hitPct.toFixed(1)}%` : '—'} · Latest ctx: ${formatExactNumber(
-      item.latestCtx,
-    )} tokens`;
-
-    const rowTop = document.createElement('div');
-    rowTop.className = 'usage-chat-ctx-row-top';
-    const left = document.createElement('div');
-    left.className = 'usage-chat-ctx-left';
-    const rank = document.createElement('span');
-    rank.className = 'usage-chat-ctx-rank mono';
-    rank.textContent = `#${index + 1}`;
-    const name = document.createElement('span');
-    name.className = 'usage-chat-ctx-name';
-    name.textContent = item.title;
-    left.append(rank, name);
-
-    const right = document.createElement('div');
-    right.className = 'usage-chat-ctx-right mono';
-    if (item.latestCtx > 0) {
-      const ctx = document.createElement('span');
-      ctx.className = 'usage-sc-ctx';
-      ctx.textContent = `ctx ${formatCompactNumber(item.latestCtx)}`;
-      right.append(ctx);
-    }
-    const cache = document.createElement('span');
-    cache.className = 'usage-chat-ctx-cache';
-    cache.textContent = formatCompactNumber(item.cacheRead);
-    right.append(cache);
-    rowTop.append(left, right);
-
-    const barRow = document.createElement('div');
-    barRow.className = 'usage-chat-ctx-bar-row';
-    const track = document.createElement('div');
-    track.className = 'usage-cache-track';
-    const fill = document.createElement('div');
-    fill.className = 'usage-cache-fill';
-    fill.style.width = `${
-      maxCache > 0 ? ((item.cacheRead / maxCache) * 100).toFixed(1) : '0.0'
-    }%`;
-    track.append(fill);
-    const pct = document.createElement('span');
-    pct.className = 'usage-chat-ctx-pct mono';
-    pct.textContent = item.hitPct !== null ? `${item.hitPct.toFixed(1)}% hit` : '—';
-    barRow.append(track, pct);
-
-    row.append(rowTop, barRow);
-    list.append(row);
-  });
-
-  card.append(head, list);
-  return card;
-}
-
 interface UsageSourceAggregate {
   input_tokens: number;
   cache_read_tokens: number;
@@ -11740,10 +11641,6 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
   if (sourceGrid.childElementCount > 0) {
     el.usageSummaryBlock.append(sourceGrid);
   }
-  const chatCtxCard = makeUsageChatCtxCard(agyConversations);
-  if (chatCtxCard) {
-    el.usageSummaryBlock.append(chatCtxCard);
-  }
   el.usageSummaryBlock.hidden = el.usageSummaryBlock.childElementCount === 0;
 
   const showSessions = agyConversations.length > 0 || unlinkedWorkers.length > 0;
@@ -11793,6 +11690,10 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
           ? String(agyConversations.length)
           : '';
 
+    const totalAgyCacheRead = agyConversations.reduce(
+      (sum, c) => sum + usageNum(c.subtree_cache_read_tokens ?? c.cache_read_tokens),
+      0,
+    );
     for (const conv of agyConversations) {
       const key = conv.conversation_id || '';
       const isOpen = key ? openUsageAgentIds.has(key) : false;
@@ -11828,12 +11729,41 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
 
       const subtreeIn = usageNum(conv.subtree_input_tokens ?? conv.input_tokens);
       const subtreeOut = usageNum(conv.subtree_output_tokens ?? conv.output_tokens);
+      const subtreeCache = usageNum(conv.subtree_cache_read_tokens ?? conv.cache_read_tokens);
+      const latestCtx = Math.max(
+        usageNum(conv.latest_context_tokens),
+        ...(conv.subagents ?? []).map((s) => usageNum(s.latest_context_tokens)),
+      );
+      const cacheSharePct =
+        totalAgyCacheRead > 0 ? (subtreeCache / totalAgyCacheRead) * 100 : null;
+      const cacheHitPct = computeUsageCacheHitPct(subtreeIn, subtreeCache);
       const right = createUsageIo(
         subtreeIn,
         subtreeOut,
         'usage-session-summary-right mono',
       );
-      summary.title = usageExactIoLabel(subtreeIn, subtreeOut);
+      if (subtreeCache > 0 && cacheSharePct !== null) {
+        const cachePill = document.createElement('span');
+        cachePill.className = 'usage-session-cache-pill mono';
+        cachePill.textContent = `cache ${formatCompactNumber(subtreeCache)} (${formatUsageSharePct(
+          subtreeCache,
+          totalAgyCacheRead,
+        )})`;
+        right.append(cachePill);
+      }
+      if (latestCtx > 0) {
+        const ctx = document.createElement('span');
+        ctx.className = 'usage-sc-ctx mono';
+        ctx.textContent = `ctx ${formatCompactNumber(latestCtx)}`;
+        right.append(ctx);
+      }
+      summary.title = `Input: ${formatExactNumber(subtreeIn)} tokens · Output: ${formatExactNumber(
+        subtreeOut,
+      )} tokens · Cache read: ${formatExactNumber(subtreeCache)} tokens · Cache hit %: ${
+        cacheHitPct !== null ? `${cacheHitPct.toFixed(1)}%` : '—'
+      } · Share of AGY cache %: ${
+        cacheSharePct !== null ? `${cacheSharePct.toFixed(1)}%` : '—'
+      } · Latest ctx: ${formatExactNumber(latestCtx)} tokens`;
       summary.append(left, right);
 
       const body = document.createElement('div');
