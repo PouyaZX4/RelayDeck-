@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="plugin/assets/logo-color.svg" alt="RelayDeck logo" width="96" height="96" />
+  <img src="plugin/assets/logo-color.svg?v=2" alt="RelayDeck logo" width="96" height="96" />
 </p>
 
 <h1 align="center">RelayDeck</h1>
