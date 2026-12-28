@@ -24632,6 +24632,48 @@ function parseTranscriptFile(filePath, id) {
   TRANSCRIPT_CACHE.set(absPath, { sig, parsed });
   return parsed;
 }
+function parseAnnotationTitle(text) {
+  const match = /(?:^|[\s;{,])title\s*:\s*"((?:\\.|[^"\\])*)"/.exec(text);
+  const raw = match?.[1];
+  if (raw === void 0) return null;
+  const unescaped = raw.replace(/\\([\s\S])/g, (_full, ch) => {
+    switch (ch) {
+      case "n":
+        return "\n";
+      case "t":
+        return "	";
+      case "r":
+        return "\r";
+      case "\\":
+        return "\\";
+      case '"':
+        return '"';
+      case "'":
+        return "'";
+      default:
+        return ch;
+    }
+  });
+  const trimmed = unescaped.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+function readAnnotationTitle(annotationsDir, id) {
+  const absPath = path24.resolve(path24.join(annotationsDir, `${id}.pbtxt`));
+  let stat;
+  try {
+    stat = fs21.statSync(absPath);
+  } catch {
+    return null;
+  }
+  if (!stat.isFile() || stat.size > 65536) return null;
+  let text;
+  try {
+    text = fs21.readFileSync(absPath, "utf8");
+  } catch {
+    return null;
+  }
+  return parseAnnotationTitle(text.replace(/^\uFEFF/, ""));
+}
 function buildNodeStats(id, parsed, cutoff, nowMs) {
   const modelAggregates = /* @__PURE__ */ new Map();
   let stepCount = 0;
@@ -24977,6 +25019,7 @@ function computeAgyUsage(options = {}) {
     brainIds.set(entry.name.toLowerCase(), entry.name);
   }
   const parsedById = /* @__PURE__ */ new Map();
+  const annotationsDir = path24.join(path24.dirname(brainDir), "annotations");
   for (const id of [...brainIds.values()].sort(compareIds)) {
     const transcriptPath = path24.join(
       brainDir,
@@ -24986,7 +25029,13 @@ function computeAgyUsage(options = {}) {
       "transcript.jsonl"
     );
     const parsed = parseTranscriptFile(transcriptPath, id);
-    if (parsed) parsedById.set(id, parsed);
+    if (parsed) {
+      const annotationTitle = readAnnotationTitle(annotationsDir, id);
+      parsedById.set(
+        id,
+        annotationTitle !== null ? { ...parsed, title: annotationTitle } : parsed
+      );
+    }
   }
   const statsById = /* @__PURE__ */ new Map();
   for (const id of [...parsedById.keys()].sort(compareIds)) {

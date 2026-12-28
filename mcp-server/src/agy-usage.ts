@@ -515,6 +515,53 @@ function parseTranscriptFile(
   return parsed;
 }
 
+function parseAnnotationTitle(text: string): string | null {
+  const match = /(?:^|[\s;{,])title\s*:\s*"((?:\\.|[^"\\])*)"/.exec(text);
+  const raw = match?.[1];
+  if (raw === undefined) return null;
+  const unescaped = raw.replace(/\\([\s\S])/g, (_full, ch: string) => {
+    switch (ch) {
+      case "n":
+        return "\n";
+      case "t":
+        return "\t";
+      case "r":
+        return "\r";
+      case "\\":
+        return "\\";
+      case "\"":
+        return "\"";
+      case "'":
+        return "'";
+      default:
+        return ch;
+    }
+  });
+  const trimmed = unescaped.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function readAnnotationTitle(
+  annotationsDir: string,
+  id: string,
+): string | null {
+  const absPath = path.resolve(path.join(annotationsDir, `${id}.pbtxt`));
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(absPath);
+  } catch {
+    return null;
+  }
+  if (!stat.isFile() || stat.size > 65536) return null;
+  let text: string;
+  try {
+    text = fs.readFileSync(absPath, "utf8");
+  } catch {
+    return null;
+  }
+  return parseAnnotationTitle(text.replace(/^\uFEFF/, ""));
+}
+
 function buildNodeStats(
   id: string,
   parsed: ParsedTranscript,
@@ -945,6 +992,7 @@ export function computeAgyUsage(
   }
 
   const parsedById = new Map<string, ParsedTranscript>();
+  const annotationsDir = path.join(path.dirname(brainDir), "annotations");
   for (const id of [...brainIds.values()].sort(compareIds)) {
     const transcriptPath = path.join(
       brainDir,
@@ -954,7 +1002,15 @@ export function computeAgyUsage(
       "transcript.jsonl",
     );
     const parsed = parseTranscriptFile(transcriptPath, id);
-    if (parsed) parsedById.set(id, parsed);
+    if (parsed) {
+      const annotationTitle = readAnnotationTitle(annotationsDir, id);
+      parsedById.set(
+        id,
+        annotationTitle !== null
+          ? { ...parsed, title: annotationTitle }
+          : parsed,
+      );
+    }
   }
 
   const statsById = new Map<string, NodeStats>();

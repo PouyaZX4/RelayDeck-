@@ -7842,6 +7842,328 @@
       animation: none;
     }
   }
+
+  /* ==================== Claude Chat-Style Assistant Surface ==================== */
+  :root[data-chat-preset] #panel-workers .detail-body .stream-pane:not(.trajectory-pane) {
+    padding: 20px 26px 28px;
+    scroll-behavior: smooth;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .thread-container {
+    max-inline-size: 740px;
+    gap: 16px;
+    padding-block-end: 20px;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .thread-turn {
+    gap: 14px;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .thread-turn + .thread-turn {
+    margin-block-start: 18px;
+    padding-block-start: 4px;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .event-stream {
+    gap: 10px;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .user-bubble-wrap {
+    gap: 4px;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .user-bubble {
+    max-inline-size: min(85%, 580px);
+    padding: 11px 16px;
+    border-radius: 18px;
+    background: var(--bg-tertiary);
+    border: 1px solid color-mix(in srgb, var(--hairline) 75%, transparent);
+    box-shadow: none;
+    color: var(--text-primary);
+    font-size: 14px;
+    line-height: 1.55;
+    letter-spacing: -0.005em;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .user-bubble-text.clamped {
+    max-block-size: calc(1.55em * 4);
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .user-bubble-meta {
+    font-size: 11px;
+    gap: 2px;
+    padding-inline-end: 4px;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .assistant-turn {
+    padding: 2px 2px;
+    gap: 13px;
+    font-size: 14.5px;
+    line-height: 1.68;
+    letter-spacing: -0.006em;
+    color: var(--text-primary);
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .assistant-turn h3,
+  :root[data-chat-preset] #panel-workers .detail-body .assistant-turn h4 {
+    margin: 10px 0 0;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.38;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .assistant-turn ul {
+    padding-inline-start: 22px;
+    gap: 6px;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .assistant-turn code {
+    font-size: 12.5px;
+    padding: 1.5px 6px;
+    border-radius: 6px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--hairline);
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .assistant-code {
+    margin: 4px 0;
+    padding: 12px 15px;
+    border-radius: 12px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--hairline);
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .agy-thinking-row {
+    border-radius: 10px;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .agy-thinking-row > .agy-collapsible-trigger {
+    min-block-size: 30px;
+    padding: 5px 10px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-tertiary);
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .agy-thinking-row > .agy-collapsible-trigger:hover {
+    background: var(--surface-hover);
+    color: var(--text-secondary);
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .agy-thinking-row > .agy-collapsible-content {
+    margin-inline-start: 10px;
+    padding: 4px 4px 6px 12px;
+    border-inline-start: 2px solid color-mix(in srgb, var(--border-primary) 80%, transparent);
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .agy-thinking-text {
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--text-secondary);
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .agy-tool-group {
+    border: 1px solid var(--hairline);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--bg-secondary) 72%, var(--bg-primary));
+    overflow: hidden;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .agy-tool-group > .agy-collapsible-trigger {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    min-block-size: 34px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .agy-tool-group > .agy-collapsible-trigger:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .agy-tool-group[data-open="true"] > .agy-collapsible-content {
+    padding: 6px 8px 8px 10px;
+    border-block-start: 1px solid var(--hairline);
+    background: color-mix(in srgb, var(--bg-primary) 55%, var(--bg-secondary));
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .agy-step:not(.agy-thinking-row) > .agy-step-head {
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 12.5px;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .agy-step:not(.agy-thinking-row) > .agy-step-head::before {
+    display: none;
+    content: none;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .step-terminal-card,
+  :root[data-chat-preset] #panel-workers .detail-body .harness-plan-card,
+  :root[data-chat-preset] #panel-workers .detail-body .harness-ptc-card,
+  :root[data-chat-preset] #panel-workers .detail-body .harness-subagent-card {
+    border: 1px solid var(--hairline);
+    border-radius: 12px;
+    background: var(--bg-secondary);
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .changes-card {
+    margin-block-start: 8px;
+    border-radius: 14px;
+    border: 1px solid var(--hairline);
+    background: var(--bg-secondary);
+    overflow: hidden;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .changes-card-header {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 10px 12px 10px 14px;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .changes-card[data-open="true"] > .changes-card-header {
+    border-block-end: 1px solid var(--hairline);
+    border-radius: 0;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .changes-card-files {
+    border: 0;
+    border-radius: 0;
+    background: color-mix(in srgb, var(--bg-primary) 50%, var(--bg-secondary));
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .card-btn {
+    border-radius: 8px;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .response-actions {
+    column-gap: 2px;
+    padding-block-start: 4px;
+    margin-inline: -4px;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .response-actions .icon-action-btn,
+  :root[data-chat-preset] #panel-workers .detail-body .user-bubble-meta .icon-action-btn {
+    min-inline-size: 28px;
+    min-block-size: 28px;
+    border-radius: 7px;
+  }
+
+  :root[data-chat-preset] #steer-bar.bottom-dock,
+  :root[data-chat-preset] #collab-composer-dock.bottom-dock {
+    padding: 6px 24px 18px;
+    background: var(--bg-primary);
+  }
+
+  :root[data-chat-preset] #steer-bar .bottom-dock-inner,
+  :root[data-chat-preset] #collab-composer-dock .bottom-dock-inner {
+    max-inline-size: 740px;
+    gap: 8px;
+  }
+
+  :root[data-chat-preset] #steer-bar .composer-card,
+  :root[data-chat-preset] #collab-composer-dock .composer-card {
+    gap: 10px;
+    padding: 13px 13px 11px 17px;
+    border-radius: 22px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-primary);
+    box-shadow: 0 4px 20px color-mix(in srgb, black 12%, transparent);
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  :root[data-chat-preset] #steer-bar .composer-card:focus-within,
+  :root[data-chat-preset] #collab-composer-dock .composer-card:focus-within {
+    border-color: color-mix(in srgb, var(--ring-primary) 50%, var(--border-primary));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ring-primary) 22%, transparent),
+      0 6px 24px color-mix(in srgb, black 16%, transparent);
+  }
+
+  :root[data-chat-preset] #steer-bar .composer-input,
+  :root[data-chat-preset] #collab-composer-dock .composer-input {
+    min-block-size: 26px;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  :root[data-chat-preset] #steer-bar .composer-footer,
+  :root[data-chat-preset] #collab-composer-dock .composer-footer {
+    gap: 8px;
+  }
+
+  :root[data-chat-preset] #steer-bar .composer-model-pill,
+  :root[data-chat-preset] #collab-composer-dock .composer-model-pill {
+    padding: 3px 9px;
+    border-radius: 8px;
+    background: var(--surface-hover);
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+
+  :root[data-chat-preset] #steer-bar .send-circle-btn,
+  :root[data-chat-preset] #steer-bar .stop-circle-btn,
+  :root[data-chat-preset] #collab-composer-dock .send-circle-btn,
+  :root[data-chat-preset] #collab-composer-dock .stop-circle-btn {
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: 10px;
+  }
+
+  :root[data-chat-preset] #steer-bar .steer-queue-panel,
+  :root[data-chat-preset] #collab-composer-dock .steer-queue-panel {
+    border-radius: 14px;
+    padding: 8px 10px;
+  }
+
+  :root[data-chat-preset] #steer-bar .standing-todo-strip,
+  :root[data-chat-preset] #collab-composer-dock .standing-todo-strip {
+    border-radius: 12px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--hairline);
+  }
+
+  :root[data-chat-preset] #steer-bar .dsh-stats-line,
+  :root[data-chat-preset] #collab-composer-dock .dsh-stats-line {
+    padding-inline: 6px;
+    font-size: 10.5px;
+    color: var(--text-tertiary);
+  }
+
+  @container shell (max-width: 520px) {
+    :root[data-chat-preset] #panel-workers .detail-body .stream-pane:not(.trajectory-pane) {
+      padding: 14px 14px 20px;
+    }
+
+    :root[data-chat-preset] #steer-bar.bottom-dock,
+    :root[data-chat-preset] #collab-composer-dock.bottom-dock {
+      padding: 6px 12px 12px;
+    }
+
+    :root[data-chat-preset] #steer-bar .composer-card,
+    :root[data-chat-preset] #collab-composer-dock .composer-card {
+      border-radius: 18px;
+      padding: 11px 11px 9px 14px;
+    }
+
+    :root[data-chat-preset] #panel-workers .detail-body .assistant-turn {
+      font-size: 14px;
+      line-height: 1.62;
+    }
+
+    :root[data-chat-preset] #panel-workers .detail-body .user-bubble {
+      max-inline-size: 90%;
+      font-size: 13.5px;
+    }
+  }
 }
 
 @layer utilities {

@@ -883,3 +883,75 @@ test("referenced brain UUIDs without invoke_subagent do not steal main conversat
   assert.equal(unrelated.parent_conversation_id, null);
   assert.deepEqual(unrelated.subagents, []);
 });
+
+test("annotation title overrides transcript title and invalidates on update", (t) => {
+  clearAgyUsageCache();
+  const { dir, brainDir } = fixture(t);
+  writeTranscript(brainDir, MAIN_ID, [
+    userInput("Original prompt title", "2026-09-01T00:00:00.000Z"),
+    plannerStep({
+      created_at: "2026-09-01T00:00:01.000Z",
+      input_tokens: 10,
+      output_tokens: 1,
+    }),
+  ]);
+  const annotationsDir = path.join(dir, "annotations");
+  fs.mkdirSync(annotationsDir, { recursive: true });
+  const annotationFile = path.join(annotationsDir, `${MAIN_ID}.pbtxt`);
+  const now = Date.parse("2026-09-02T00:00:00.000Z");
+
+  fs.writeFileSync(
+    annotationFile,
+    'title:"Dev.To_AI"  last_user_view_time:{seconds:1}\n',
+    "utf8",
+  );
+  const first = computeAgyUsage({
+    env: {},
+    brainDir,
+    range: "all",
+    now_ms: now,
+  });
+  assert.equal(first.conversations.length, 1);
+  assert.equal(first.conversations[0]!.title, "Dev.To_AI");
+
+  fs.writeFileSync(
+    annotationFile,
+    'title:"Renamed \\"Chat\\""  last_user_view_time:{seconds:2}\n',
+    "utf8",
+  );
+  const renamed = computeAgyUsage({
+    env: {},
+    brainDir,
+    range: "all",
+    now_ms: now,
+  });
+  assert.equal(renamed.conversations.length, 1);
+  assert.equal(renamed.conversations[0]!.title, 'Renamed "Chat"');
+
+  fs.writeFileSync(
+    annotationFile,
+    'subtitle:"Not The Title"  last_user_view_time:{seconds:3}\n',
+    "utf8",
+  );
+  const withoutTitle = computeAgyUsage({
+    env: {},
+    brainDir,
+    range: "all",
+    now_ms: now,
+  });
+  assert.equal(withoutTitle.conversations.length, 1);
+  assert.equal(
+    withoutTitle.conversations[0]!.title,
+    "Original prompt title",
+  );
+
+  fs.rmSync(annotationFile);
+  const missing = computeAgyUsage({
+    env: {},
+    brainDir,
+    range: "all",
+    now_ms: now,
+  });
+  assert.equal(missing.conversations.length, 1);
+  assert.equal(missing.conversations[0]!.title, "Original prompt title");
+});

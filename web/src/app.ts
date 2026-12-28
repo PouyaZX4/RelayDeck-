@@ -615,7 +615,7 @@ const selectedDiscoveredKeys = new Set<string>();
 const deselectedDiscoveredKeys = new Set<string>();
 const openHarnessIds = new Set<string>();
 const openModelIds = new Set<string>();
-const collapsedOrgNodes = new Set<string>();
+const expandedOrgNodes = new Set<string>();
 const collapsibleState = new Map<string, boolean>();
 const openSteps = new Set<string>();
 const renderedStepKeys = new Set<string>();
@@ -7199,7 +7199,7 @@ function renderOrgTree(visible: JobSummary[]): void {
     const hasSelected = group.jobs.some((j) => j.job_id === selectedJobId);
     if (hasSelected) li.dataset.selectedBranch = 'true';
 
-    const collapsed = collapsedOrgNodes.has(group.key);
+    const collapsed = !expandedOrgNodes.has(group.key);
 
     const head = document.createElement('button');
     head.type = 'button';
@@ -7209,8 +7209,8 @@ function renderOrgTree(visible: JobSummary[]): void {
       ? `${group.title} (${group.conversationId})`
       : group.title;
     head.addEventListener('click', () => {
-      if (collapsedOrgNodes.has(group.key)) collapsedOrgNodes.delete(group.key);
-      else collapsedOrgNodes.add(group.key);
+      if (expandedOrgNodes.has(group.key)) expandedOrgNodes.delete(group.key);
+      else expandedOrgNodes.add(group.key);
       renderJobList();
     });
 
@@ -7393,7 +7393,7 @@ function renderJobList(): void {
     selectedJobId,
     searchQuery,
     currentConfig?.maxWorkers ?? 10,
-    [...collapsedOrgNodes].sort(),
+    [...expandedOrgNodes].sort(),
     visible.map((j) => [
       j.job_id,
       j.status,
