@@ -4285,12 +4285,22 @@
   .usage-sessions-list {
     display: flex;
     flex-direction: column;
+    gap: 10px;
     min-inline-size: 0;
   }
 
   .usage-session {
     min-inline-size: 0;
-    border-block-end: 1px solid var(--hairline);
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--bg-secondary) 72%, var(--bg-primary));
+    overflow: hidden;
+    transition: border-color 140ms ease;
+  }
+
+  .usage-session[open] {
+    border-color: color-mix(in srgb, var(--border-primary) 90%, transparent);
+    box-shadow: inset 2px 0 0 color-mix(in srgb, var(--tone-info) 65%, transparent);
   }
 
   .usage-session-summary,
@@ -4308,7 +4318,13 @@
   }
 
   .usage-session-summary {
-    padding: 11px 4px;
+    padding: 10px 14px;
+    border-radius: 0;
+  }
+
+  .usage-session[open] > .usage-session-summary {
+    background: color-mix(in srgb, var(--bg-secondary) 94%, var(--bg-tertiary));
+    border-block-end: 1px solid var(--hairline);
   }
 
   .usage-workers-summary {
@@ -4385,7 +4401,7 @@
     flex: 1 1 auto;
     min-inline-size: 0;
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 600;
     color: var(--text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -4412,11 +4428,12 @@
   .usage-session-body {
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 2px;
     min-inline-size: 0;
-    margin-inline-start: 5px;
-    padding: 2px 0 12px 14px;
-    border-inline-start: 1px solid var(--hairline);
+    margin-inline-start: 0;
+    padding: 8px 14px 10px 18px;
+    border-inline-start: 0;
+    background: var(--bg-primary);
   }
 
   .usage-session-row {
@@ -4492,7 +4509,8 @@
 
   .usage-session-body > .usage-workers-group {
     margin-block-start: 4px;
-    border-block-start: 1px solid var(--hairline);
+    padding-block-start: 4px;
+    border-block-start: 1px dashed var(--hairline);
   }
 
   .usage-sessions-list > .usage-workers-group {
@@ -7623,6 +7641,10 @@
 
   :root[data-chat-preset="agy"] .usage-kpi-card,
   :root[data-chat-preset="agy"] .usage-source-card {
+    border-radius: 14px;
+  }
+
+  :root[data-chat-preset="agy"] .usage-session {
     border-radius: 14px;
   }
 
