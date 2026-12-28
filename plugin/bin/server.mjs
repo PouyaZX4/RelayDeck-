@@ -21,7 +21,7 @@ var SERVER_INFO = {
 };
 var MONITOR_URI = "ui://relay-deck/monitor.html";
 var MONITOR_MIME = "text/html;profile=mcp-app";
-var MONITOR_NAME = "Workers Monitor";
+var MONITOR_NAME = "RelayDeck";
 var MONITOR_DESCRIPTION = "Real-time side pane monitor, usage analytics, and settings for parallel external CLI workers.";
 var WORKER_CARD_URI = "ui://relay-deck/worker-card.html";
 var WORKER_CARD_NAME = "Worker Card";
@@ -3958,8 +3958,8 @@ var OPEN_MONITOR_META = {
   },
   "com.google.antigravity/ui": {
     entrypoints: [
-      { type: "aux_pane", title: "Workers Monitor", hideFloatingComposer: true },
-      { type: "global", title: "Workers Monitor" }
+      { type: "aux_pane", title: "RelayDeck", hideFloatingComposer: true },
+      { type: "global", title: "RelayDeck" }
     ]
   }
 };
@@ -4601,15 +4601,15 @@ var TOOL_DEFINITIONS = [
   },
   {
     name: "OpenMonitor",
-    title: "Open Workers Monitor",
+    title: "Open RelayDeck",
     annotations: {
-      title: "Open Workers Monitor",
+      title: "Open RelayDeck",
       readOnlyHint: true,
       destructiveHint: false,
       idempotentHint: true,
       openWorldHint: false
     },
-    description: "Open the real-time Workers Monitor side pane showing all running and finished worker jobs.",
+    description: "Open the real-time RelayDeck side pane showing all running and finished worker jobs.",
     inputSchema: {
       type: "object",
       properties: {}
@@ -23805,7 +23805,7 @@ var FALLBACK_MONITOR_HTML = `<!doctype html>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <title>Workers Monitor | RelayDeck</title>
+    <title>RelayDeck</title>
     <style>
       body {
         font-family: system-ui, -apple-system, Segoe UI, sans-serif;
@@ -23831,7 +23831,7 @@ var FALLBACK_MONITOR_HTML = `<!doctype html>
   </head>
   <body>
     <main>
-      <h1>Workers Monitor</h1>
+      <h1>RelayDeck</h1>
       <p>The full Workers Monitor UI asset was not found on this machine.</p>
       <p>
         Build the UI so <code>ui/monitor.html</code> exists beside this server,

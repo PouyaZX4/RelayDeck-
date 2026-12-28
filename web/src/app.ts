@@ -539,7 +539,7 @@ let trajectoryAutoFollow = true;
 const trajectoryExpandedSeqs = new Set<number>();
 let lastStandingTodoSignature = '';
 
-const app = new App({ name: 'Workers Monitor', version: '1.2.0' }, {});
+const app = new App({ name: 'RelayDeck', version: '1.2.0' }, {});
 
 let activeTab: MainTab = 'workers';
 let railViewMode: RailViewMode = 'tree';

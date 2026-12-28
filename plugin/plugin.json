@@ -6,7 +6,7 @@
   "description": "Orchestrate 13 native coding CLIs, ACP agents, and custom templates in parallel from Antigravity with live Workers Monitor (DSH & Antigravity themes), Usage analytics, Setup Wizard, and Doctor diagnostics.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "Open the Workers Monitor side pane",
+    "Open the RelayDeck side pane",
     "Delegate a multi-module refactor across parallel workers in isolated worktrees",
     "Run an independent advisor review on the current git diff"
   ],

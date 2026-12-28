@@ -198,9 +198,9 @@ test("tools/list exposes action tool names, titles/annotations, OpenMonitor entr
         },
       },
       OpenMonitor: {
-        title: "Open Workers Monitor",
+        title: "Open RelayDeck",
         annotations: {
-          title: "Open Workers Monitor",
+          title: "Open RelayDeck",
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,

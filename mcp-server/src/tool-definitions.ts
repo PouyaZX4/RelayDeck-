@@ -35,8 +35,8 @@ export const OPEN_MONITOR_META: Record<string, unknown> = {
   },
   "com.google.antigravity/ui": {
     entrypoints: [
-      { type: "aux_pane", title: "Workers Monitor", hideFloatingComposer: true },
-      { type: "global", title: "Workers Monitor" },
+      { type: "aux_pane", title: "RelayDeck", hideFloatingComposer: true },
+      { type: "global", title: "RelayDeck" },
     ],
   },
 };
@@ -729,16 +729,16 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   },
   {
     name: "OpenMonitor",
-    title: "Open Workers Monitor",
+    title: "Open RelayDeck",
     annotations: {
-      title: "Open Workers Monitor",
+      title: "Open RelayDeck",
       readOnlyHint: true,
       destructiveHint: false,
       idempotentHint: true,
       openWorldHint: false,
     },
     description:
-      "Open the real-time Workers Monitor side pane showing all running and finished worker jobs.",
+      "Open the real-time RelayDeck side pane showing all running and finished worker jobs.",
     inputSchema: {
       type: "object",
       properties: {},

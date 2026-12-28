@@ -17,7 +17,7 @@ export const FALLBACK_MONITOR_HTML = `<!doctype html>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <title>Workers Monitor | RelayDeck</title>
+    <title>RelayDeck</title>
     <style>
       body {
         font-family: system-ui, -apple-system, Segoe UI, sans-serif;
@@ -43,7 +43,7 @@ export const FALLBACK_MONITOR_HTML = `<!doctype html>
   </head>
   <body>
     <main>
-      <h1>Workers Monitor</h1>
+      <h1>RelayDeck</h1>
       <p>The full Workers Monitor UI asset was not found on this machine.</p>
       <p>
         Build the UI so <code>ui/monitor.html</code> exists beside this server,

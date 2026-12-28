@@ -12,7 +12,7 @@ export const SERVER_INFO = {
 
 export const MONITOR_URI = "ui://relay-deck/monitor.html";
 export const MONITOR_MIME = "text/html;profile=mcp-app";
-export const MONITOR_NAME = "Workers Monitor";
+export const MONITOR_NAME = "RelayDeck";
 export const MONITOR_DESCRIPTION =
   "Real-time side pane monitor, usage analytics, and settings for parallel external CLI workers.";
 export const WORKER_CARD_URI = "ui://relay-deck/worker-card.html";
