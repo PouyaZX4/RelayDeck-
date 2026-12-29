@@ -11,7 +11,7 @@ import type {
 import { atomicWriteFileSync } from "./user-config.ts";
 
 export const HISTORY_FILENAME = "history.json";
-export const MAX_HISTORY_JOBS = 50;
+export const MAX_HISTORY_JOBS = 500;
 export const MAX_HISTORY_EVENTS = 50;
 
 export interface AttemptUsageRecord {

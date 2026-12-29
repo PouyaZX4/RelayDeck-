@@ -1791,7 +1791,7 @@ var ConfigStore = class _ConfigStore {
 
 // mcp-server/src/history.ts
 var HISTORY_FILENAME = "history.json";
-var MAX_HISTORY_JOBS = 50;
+var MAX_HISTORY_JOBS = 500;
 var MAX_HISTORY_EVENTS = 50;
 function truncateSnapshot(snapshot) {
   return {
@@ -21157,7 +21157,7 @@ var SUBSTANTIVE_EVENT_KINDS = /* @__PURE__ */ new Set([
 var MIN_TPS_WINDOW_SECONDS = 0.25;
 var MAX_LEGACY_TTFT_MS = 24 * 60 * 60 * 1e3;
 var LEGACY_FINISH_SKEW_MS = 1e3;
-var RECENT_RUNS_LIMIT = 50;
+var RECENT_RUNS_LIMIT = 500;
 function finiteNumber(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : void 0;
 }

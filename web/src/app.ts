@@ -11421,9 +11421,16 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
 
   const agyAgg = combineUsageAggregates(agyMainAgg, agySubAgg);
 
+  const subagentToParent = new Map<string, string>();
   const linkedConvoIds = new Set<string>();
   for (const conv of agyConversations) {
-    if (conv.conversation_id) linkedConvoIds.add(conv.conversation_id);
+    if (!conv.conversation_id) continue;
+    linkedConvoIds.add(conv.conversation_id);
+    for (const sub of conv.subagents ?? []) {
+      if (sub.conversation_id) {
+        subagentToParent.set(sub.conversation_id, conv.conversation_id);
+      }
+    }
   }
   const linkedWorkersByConversation = new Map<string, UsageWorkerRun[]>();
   const unlinkedWorkers: UsageWorkerRun[] = [];
@@ -11435,11 +11442,14 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
       seenWorkerIds.add(worker.job_id);
     }
     allWorkerRuns.push(worker);
-    if (convId && linkedConvoIds.has(convId)) {
-      let bucket = linkedWorkersByConversation.get(convId);
+    const resolvedConvId = convId
+      ? (subagentToParent.get(convId) ?? convId)
+      : null;
+    if (resolvedConvId && linkedConvoIds.has(resolvedConvId)) {
+      let bucket = linkedWorkersByConversation.get(resolvedConvId);
       if (!bucket) {
         bucket = [];
-        linkedWorkersByConversation.set(convId, bucket);
+        linkedWorkersByConversation.set(resolvedConvId, bucket);
       }
       bucket.push(worker);
     } else {
@@ -11457,6 +11467,9 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
     0,
   );
   const agySteps = usageNum(agy?.totals?.step_count) || agyStepsFromConvs;
+  const agySubagentCount =
+    usageNum(agy?.totals?.subagent_count) ||
+    agyConversations.reduce((sum, conv) => sum + (conv.subagents?.length ?? 0), 0);
   const workerRunCount =
     usageNum(tot.job_count) ||
     allWorkerRuns.length ||
@@ -11596,11 +11609,14 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
       makeUsageSummaryRow({
         label: 'Gemini (AGY)',
         active: anyAgyActive,
-        statusText: usageStepLabel(Math.round(agySteps)),
+        statusText:
+          agySubagentCount > 0
+            ? `${usageStepLabel(Math.round(agySteps))} · ${agySubagentCount} sub`
+            : usageStepLabel(Math.round(agySteps)),
         inputTokens: agyAgg.input_tokens,
         outputTokens: agyAgg.output_tokens,
         cacheReadTokens: agyAgg.cache_read_tokens,
-        latestContextTokens: agyContextTokens,
+        latestContextTokens: 0,
         tone: 'agy',
       }),
     );
@@ -11726,6 +11742,14 @@ function renderUsageAnalytics(data: UsageAnalyticsResponse): void {
           ? t('rail.conversation_fallback', { id: conv.conversation_id.slice(0, 8) })
           : t('usage.agent_role_main'));
       left.append(titleText);
+      const subCount = conv.subagents?.length ?? 0;
+      if (subCount > 0) {
+        const subTag = document.createElement('span');
+        subTag.className = 'usage-session-muted mono';
+        subTag.textContent = `· ${subCount} sub`;
+        subTag.title = `Includes ${subCount} subagent${subCount === 1 ? '' : 's'} in header total`;
+        left.append(subTag);
+      }
 
       const subtreeIn = usageNum(conv.subtree_input_tokens ?? conv.input_tokens);
       const subtreeOut = usageNum(conv.subtree_output_tokens ?? conv.output_tokens);

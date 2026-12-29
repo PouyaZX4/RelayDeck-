@@ -25,7 +25,7 @@ const SUBSTANTIVE_EVENT_KINDS = new Set<string>([
 const MIN_TPS_WINDOW_SECONDS = 0.25;
 const MAX_LEGACY_TTFT_MS = 24 * 60 * 60 * 1000;
 const LEGACY_FINISH_SKEW_MS = 1000;
-const RECENT_RUNS_LIMIT = 50;
+const RECENT_RUNS_LIMIT = 500;
 
 function finiteNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value)
