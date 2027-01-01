@@ -5,6 +5,20 @@ import {
 } from '@modelcontextprotocol/ext-apps';
 import { summarizeCommandStep, unwrapShellCommand } from './command-summary.ts';
 import {
+  extractDomain,
+  groupMessageParts,
+  isDebugFlagEnabled,
+  isSafeHttpUrl,
+  mapEventsToThreadLog,
+  stepErrorNote,
+  stepLabel,
+  summarizeSteps,
+  type ActivityStep,
+  type AssistantLogMessage,
+  type MessagePart,
+  type ThreadLogMessage,
+} from './activity-log.ts';
+import {
   applyStaticI18n,
   formatRelativeTimeLocalized,
   LOCALE_NATIVE_NAMES,
@@ -1240,6 +1254,28 @@ function stripContextHeader(prompt: string): string {
   return match ? match[1].trim() : prompt.trim();
 }
 
+function isActivityDebugEnabled(): boolean {
+  let globalFlag: unknown = false;
+  let search = '';
+  let storageValue: string | null = null;
+  try {
+    globalFlag = (globalThis as { __RELAY_DECK_DEBUG__?: unknown }).__RELAY_DECK_DEBUG__;
+  } catch {
+    globalFlag = false;
+  }
+  try {
+    search = window.location.search;
+  } catch {
+    search = '';
+  }
+  try {
+    storageValue = window.localStorage.getItem('relay-deck-debug');
+  } catch {
+    storageValue = null;
+  }
+  return isDebugFlagEnabled({ search, storageValue, globalFlag });
+}
+
 /* ==================== Crisp Inline SVG Helpers ==================== */
 
 function createAgyChevron(): SVGSVGElement {
@@ -1257,6 +1293,54 @@ function createAgyChevron(): SVGSVGElement {
   const p = document.createElementNS(SVG_NS, 'path');
   p.setAttribute('d', 'M6 3.75L10.25 8L6 12.25');
   svg.append(p);
+  return svg;
+}
+
+type ActivityIconKind = 'thinking' | 'web_search' | 'web_fetch' | 'tool';
+
+function createActivityStepIcon(kind: ActivityIconKind): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('class', 'activity-step-icon');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.75');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const addPath = (d: string): void => {
+    const p = document.createElementNS(SVG_NS, 'path');
+    p.setAttribute('d', d);
+    svg.append(p);
+  };
+  if (kind === 'thinking') {
+    addPath('M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z');
+    addPath('M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z');
+    addPath('M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4');
+    addPath('M17.599 6.5a3 3 0 0 0 .399-1.375');
+    addPath('M6.003 5.125A3 3 0 0 0 6.401 6.5');
+    addPath('M3.477 10.896a4 4 0 0 1 .585-.396');
+    addPath('M19.938 10.5a4 4 0 0 1 .585.396');
+    addPath('M6 18a4 4 0 0 1-1.967-.516');
+    addPath('M19.967 17.484A4 4 0 0 1 18 18');
+  } else if (kind === 'web_search') {
+    const circle = document.createElementNS(SVG_NS, 'circle');
+    circle.setAttribute('cx', '11');
+    circle.setAttribute('cy', '11');
+    circle.setAttribute('r', '8');
+    svg.append(circle);
+    addPath('m21 21-4.3-4.3');
+  } else if (kind === 'web_fetch') {
+    addPath('M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z');
+    addPath('M14 2v4a2 2 0 0 0 2 2h4');
+    addPath('M10 9H8');
+    addPath('M16 13H8');
+    addPath('M16 17H8');
+  } else {
+    addPath('M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z');
+  }
   return svg;
 }
 
@@ -2977,8 +3061,38 @@ function buildCollapsible(opts: CollapsibleOptions): HTMLElement {
 
 /* ==================== Safe Pure-DOM Assistant Prose ==================== */
 
+function isBareUrlText(text: string): boolean {
+  return /^https?:\/\//i.test(text.trim());
+}
+
+function trimBareUrl(rawUrl: string): { url: string; trailing: string } {
+  let end = rawUrl.length;
+  while (end > 0 && /[.,);:]/.test(rawUrl[end - 1])) {
+    end -= 1;
+  }
+  return { url: rawUrl.slice(0, end), trailing: rawUrl.slice(end) };
+}
+
+function createSafeExternalLink(
+  url: string,
+  className: string,
+  label: string,
+  labelDir: 'auto' | 'ltr',
+): HTMLAnchorElement | null {
+  if (!isSafeHttpUrl(url)) return null;
+  const link = document.createElement('a');
+  link.className = className;
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noreferrer';
+  link.setAttribute('dir', labelDir);
+  link.textContent = label;
+  return link;
+}
+
 function appendInlineFormatted(parent: HTMLElement, text: string): void {
-  const tokenRegex = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+  const tokenRegex =
+    /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\r\n]*\]\(\s*<?https?:\/\/[^\s)]+>?\s*\)|https?:\/\/[^\s<>"'`]+)/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = tokenRegex.exec(text)) !== null) {
@@ -2986,16 +3100,50 @@ function appendInlineFormatted(parent: HTMLElement, text: string): void {
       parent.append(document.createTextNode(text.slice(lastIndex, match.index)));
     }
     const tok = match[0];
-    if (tok.startsWith('`') && tok.endsWith('`')) {
+    lastIndex = match.index + tok.length;
+    if (tok.startsWith('`') && tok.endsWith('`') && tok.length >= 2) {
       const code = document.createElement('code');
+      code.setAttribute('dir', 'ltr');
       code.textContent = tok.slice(1, -1);
       parent.append(code);
-    } else if (tok.startsWith('**') && tok.endsWith('**')) {
-      const strong = document.createElement('strong');
-      strong.textContent = tok.slice(2, -2);
-      parent.append(strong);
+      continue;
     }
-    lastIndex = match.index + tok.length;
+    if (tok.startsWith('**') && tok.endsWith('**') && tok.length >= 4) {
+      const strong = document.createElement('strong');
+      appendInlineFormatted(strong, tok.slice(2, -2));
+      parent.append(strong);
+      continue;
+    }
+    if (tok.startsWith('[')) {
+      const linkMatch = tok.match(/^\[([^\]\r\n]*)\]\(\s*<?(https?:\/\/[^\s)]+?)>?\s*\)$/i);
+      if (linkMatch) {
+        const label = linkMatch[1] || linkMatch[2];
+        const url = linkMatch[2];
+        const labelIsUrl = isBareUrlText(label);
+        const anchor = createSafeExternalLink(
+          url,
+          labelIsUrl ? 'assistant-link assistant-url' : 'assistant-link',
+          label,
+          labelIsUrl ? 'ltr' : 'auto',
+        );
+        if (anchor) {
+          parent.append(anchor);
+          continue;
+        }
+      }
+      parent.append(document.createTextNode(tok));
+      continue;
+    }
+    const { url, trailing } = trimBareUrl(tok);
+    const anchor = url
+      ? createSafeExternalLink(url, 'assistant-link assistant-url', url, 'ltr')
+      : null;
+    if (anchor) {
+      parent.append(anchor);
+      if (trailing) parent.append(document.createTextNode(trailing));
+    } else {
+      parent.append(document.createTextNode(tok));
+    }
   }
   if (lastIndex < text.length) {
     parent.append(document.createTextNode(text.slice(lastIndex)));
@@ -3005,9 +3153,13 @@ function appendInlineFormatted(parent: HTMLElement, text: string): void {
 function buildAssistantTurn(text: string): HTMLElement {
   const container = document.createElement('div');
   container.className = 'assistant-turn';
+  container.setAttribute('dir', 'auto');
 
-  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
   let i = 0;
+  const listLineRe = /^\s*(?:[-*•]|\d+[.)])\s+/;
+  const orderedListRe = /^\s*\d+[.)]\s+/;
+  const unorderedListRe = /^\s*[-*•]\s+/;
 
   while (i < lines.length) {
     const line = lines[i];
@@ -3022,6 +3174,7 @@ function buildAssistantTurn(text: string): HTMLElement {
       if (i < lines.length) i += 1;
       const pre = document.createElement('pre');
       pre.className = 'assistant-code';
+      pre.setAttribute('dir', 'ltr');
       pre.textContent = codeLines.join('\n');
       container.append(pre);
       continue;
@@ -3035,22 +3188,26 @@ function buildAssistantTurn(text: string): HTMLElement {
     const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
     if (headingMatch) {
       const h = document.createElement(headingMatch[1].length <= 2 ? 'h3' : 'h4');
+      h.setAttribute('dir', 'auto');
       appendInlineFormatted(h, headingMatch[2].trim());
       container.append(h);
       i += 1;
       continue;
     }
 
-    if (/^\s*(?:[-*•]|\d+[.)])\s+/.test(line)) {
-      const ul = document.createElement('ul');
-      while (i < lines.length && /^\s*(?:[-*•]|\d+[.)])\s+/.test(lines[i])) {
+    if (listLineRe.test(line)) {
+      const ordered = orderedListRe.test(line);
+      const list = document.createElement(ordered ? 'ol' : 'ul');
+      const matcher = ordered ? orderedListRe : unorderedListRe;
+      while (i < lines.length && matcher.test(lines[i])) {
         const li = document.createElement('li');
-        const cleaned = lines[i].replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '');
+        li.setAttribute('dir', 'auto');
+        const cleaned = lines[i].replace(listLineRe, '');
         appendInlineFormatted(li, cleaned);
-        ul.append(li);
+        list.append(li);
         i += 1;
       }
-      container.append(ul);
+      container.append(list);
       continue;
     }
 
@@ -3060,17 +3217,203 @@ function buildAssistantTurn(text: string): HTMLElement {
       lines[i].trim() &&
       !/^\s*```/.test(lines[i]) &&
       !/^#{1,4}\s+/.test(lines[i]) &&
-      !/^\s*(?:[-*•]|\d+[.)])\s+/.test(lines[i])
+      !listLineRe.test(lines[i])
     ) {
       paraLines.push(lines[i]);
       i += 1;
     }
     const p = document.createElement('p');
+    p.setAttribute('dir', 'auto');
     appendInlineFormatted(p, paraLines.join('\n'));
     container.append(p);
   }
 
   return container;
+}
+
+function partSeqFromId(id: string): number | null {
+  const match = /:p-(\d+)$/.exec(id);
+  if (!match) return null;
+  const seq = Number(match[1]);
+  return Number.isFinite(seq) ? seq : null;
+}
+
+function buildActivityStepRow(step: ActivityStep, debugEnabled: boolean): HTMLLIElement {
+  const row = document.createElement('li');
+  row.className = 'activity-step';
+  row.dataset.stepType = step.type;
+  row.dataset.status = step.status;
+  if (step.type === 'tool') row.dataset.toolName = step.name;
+
+  const iconKind: ActivityIconKind =
+    step.type === 'thinking'
+      ? 'thinking'
+      : step.name === 'web_search'
+        ? 'web_search'
+        : step.name === 'web_fetch'
+          ? 'web_fetch'
+          : 'tool';
+  row.append(createActivityStepIcon(iconKind));
+
+  const body = document.createElement('div');
+  body.className = 'activity-step-body';
+
+  if (step.type === 'thinking') {
+    const p = document.createElement('p');
+    p.className = 'activity-thinking-text';
+    p.setAttribute('dir', 'auto');
+    p.textContent = step.text;
+    body.append(p);
+  } else {
+    const hasRaw = Boolean(step.rawInput || step.rawOutput);
+    const rawKey = `raw:${step.id}`;
+    if (debugEnabled && hasRaw) {
+      const isOpen = openSteps.has(rawKey);
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'activity-step-toggle';
+      toggle.dataset.open = String(isOpen);
+      toggle.setAttribute('aria-expanded', String(isOpen));
+      const label = document.createElement('span');
+      label.className = 'activity-step-label';
+      label.setAttribute('dir', 'auto');
+      label.textContent = stepLabel(step);
+      toggle.append(label, createAgyChevron());
+
+      const raw = document.createElement('div');
+      raw.className = 'activity-raw-debug';
+      raw.setAttribute('dir', 'ltr');
+      raw.hidden = !isOpen;
+      const appendSection = (title: string, content: string | undefined): void => {
+        if (!content) return;
+        const section = document.createElement('div');
+        section.className = 'activity-raw-section';
+        const heading = document.createElement('span');
+        heading.className = 'activity-raw-heading';
+        heading.textContent = title;
+        const pre = document.createElement('pre');
+        pre.className = 'activity-raw-pre';
+        pre.textContent = content;
+        section.append(heading, pre);
+        raw.append(section);
+      };
+      appendSection('Input', step.rawInput);
+      appendSection('Output', step.rawOutput);
+      toggle.addEventListener('click', () => {
+        const nextOpen = !openSteps.has(rawKey);
+        if (nextOpen) openSteps.add(rawKey);
+        else openSteps.delete(rawKey);
+        toggle.dataset.open = String(nextOpen);
+        toggle.setAttribute('aria-expanded', String(nextOpen));
+        raw.hidden = !nextOpen;
+      });
+      body.append(toggle, raw);
+    } else {
+      const label = document.createElement('p');
+      label.className = 'activity-step-label';
+      label.setAttribute('dir', 'auto');
+      label.textContent = stepLabel(step);
+      body.append(label);
+    }
+
+    if (step.status === 'error') {
+      const note = document.createElement('p');
+      note.className = 'activity-error-note';
+      note.textContent = stepErrorNote(step);
+      body.append(note);
+    }
+
+    if (step.results && step.results.length > 0) {
+      const resultsList = document.createElement('div');
+      resultsList.className = 'activity-results';
+      for (const result of step.results) {
+        if (!isSafeHttpUrl(result.url)) continue;
+        const link = document.createElement('a');
+        link.className = 'activity-result-link';
+        link.href = result.url;
+        link.target = '_blank';
+        link.rel = 'noreferrer';
+        const title = document.createElement('span');
+        title.className = 'activity-result-title';
+        title.setAttribute('dir', 'auto');
+        title.textContent = result.title || extractDomain(result.url);
+        const domain = document.createElement('span');
+        domain.className = 'activity-result-domain';
+        domain.setAttribute('dir', 'ltr');
+        domain.textContent = extractDomain(result.url);
+        link.append(title, domain);
+        resultsList.append(link);
+      }
+      if (resultsList.childElementCount > 0) body.append(resultsList);
+    }
+  }
+
+  row.append(body);
+  return row;
+}
+
+function buildActivityBlockElement(
+  steps: ActivityStep[],
+  blockKey: string,
+  debugEnabled: boolean,
+): HTMLElement {
+  const block = document.createElement('div');
+  block.className = 'activity-block';
+  const stateKey = `activity:${blockKey}`;
+  let isOpen = collapsibleState.get(stateKey) ?? false;
+  block.dataset.open = String(isOpen);
+
+  const current = steps.find((step) => step.status === 'running');
+  const headerLabelText = current ? stepLabel(current) : summarizeSteps(steps);
+
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'activity-trigger';
+  trigger.setAttribute('aria-expanded', String(isOpen));
+
+  const label = document.createElement('span');
+  label.className = current ? 'activity-header-label is-running' : 'activity-header-label';
+  label.setAttribute('dir', 'auto');
+  label.textContent = headerLabelText;
+  trigger.append(label, createAgyChevron());
+
+  const timeline = document.createElement('ol');
+  timeline.className = 'activity-timeline';
+  timeline.setAttribute('role', 'list');
+  timeline.hidden = !isOpen;
+  for (const step of steps) {
+    timeline.append(buildActivityStepRow(step, debugEnabled));
+  }
+
+  trigger.addEventListener('click', () => {
+    isOpen = !isOpen;
+    collapsibleState.set(stateKey, isOpen);
+    block.dataset.open = String(isOpen);
+    trigger.setAttribute('aria-expanded', String(isOpen));
+    timeline.hidden = !isOpen;
+  });
+
+  block.append(trigger, timeline);
+  return block;
+}
+
+function buildAssistantMessageElement(
+  message: AssistantLogMessage,
+  keyPrefix: string,
+  debugEnabled: boolean,
+): HTMLElement {
+  const messageEl = document.createElement('div');
+  messageEl.className = 'assistant-message';
+  const groups = groupMessageParts(message.parts);
+  groups.forEach((group, index) => {
+    if (Array.isArray(group)) {
+      if (group.length === 0) return;
+      messageEl.append(buildActivityBlockElement(group, `${keyPrefix}:g-${index}`, debugEnabled));
+    } else {
+      messageEl.append(buildAssistantTurn(group.text));
+    }
+  });
+  return messageEl;
 }
 
 /* ==================== AGY 3-Level Thread Blocks ==================== */
@@ -5240,6 +5583,7 @@ function buildUserPromptBubble(opts: UserPromptBubbleOptions): HTMLElement | nul
 
   const textEl = document.createElement('div');
   textEl.className = 'user-bubble-text';
+  textEl.setAttribute('dir', 'auto');
   textEl.textContent = cleanPrompt;
 
   const isExpanded = expandedTurnPrompts.has(opts.key);
@@ -5471,13 +5815,20 @@ function appendTurnAssistantNodes(
   target: DocumentFragment | HTMLElement,
   job: JobDetail,
   events: StreamEvent[],
-  animateNew: boolean,
+  _animateNew: boolean,
   isPrimaryThread = true,
 ): { blocks: ThreadBlock[]; hasMessage: boolean; hasError: boolean; hasUserBubble: boolean } {
   const isActive = job.status === 'running' || job.status === 'queued';
   const blocks = buildThreadBlocks(events, job);
-  const lastRawEvent = events.at(-1);
-  const idleLabel = lastRawEvent?.kind === 'thinking' ? 'Thinking' : 'Working';
+  const debugEnabled = isActivityDebugEnabled();
+  const logMessages = mapEventsToThreadLog(events, {
+    jobId: job.job_id,
+    isActive,
+    status: job.status,
+    fallbackFinalOutput: job.final_output ?? null,
+    fallbackError: job.error ?? null,
+    stripContextHeader,
+  });
 
   const canCliSessionAct =
     isPrimaryThread &&
@@ -5493,263 +5844,164 @@ function appendTurnAssistantNodes(
   let hasError = false;
   let hasUserBubble = false;
 
-  const turns = splitBlocksIntoTurns(blocks);
-  const hasAnyUserBlock = turns.some((t) => Boolean(t.user));
+  interface TurnLog {
+    user?: Extract<ThreadLogMessage, { role: 'user' }>;
+    items: Array<Exclude<ThreadLogMessage, { role: 'user' }>>;
+  }
+  const turns: TurnLog[] = [];
+  let activeTurn: TurnLog | null = null;
+  for (const msg of logMessages) {
+    if (msg.role === 'user') {
+      activeTurn = { user: msg, items: [] };
+      turns.push(activeTurn);
+    } else {
+      if (!activeTurn) {
+        activeTurn = { items: [] };
+        turns.push(activeTurn);
+      }
+      activeTurn.items.push(msg);
+    }
+  }
+  const hasAnyUserBlock = turns.some((turn) => Boolean(turn.user));
 
-  // Locate the very last message block across the whole thread so we don't render
-  // a duplicate action toolbar right above the bottom #response-actions bar.
-  let finalMessageSeq: number | null = null;
+  let finalAssistantMsg: Extract<ThreadLogMessage, { role: 'assistant' }> | null = null;
   if (isPrimaryThread && !isActive) {
-    for (let i = blocks.length - 1; i >= 0; i -= 1) {
-      if (blocks[i].kind === 'message') {
-        finalMessageSeq = (blocks[i] as Extract<ThreadBlock, { kind: 'message' }>).seq;
+    for (let i = logMessages.length - 1; i >= 0; i -= 1) {
+      const msg = logMessages[i];
+      if (msg.role === 'assistant') {
+        finalAssistantMsg = msg;
         break;
       }
     }
   }
 
+  let lastErrorMsg: Extract<ThreadLogMessage, { role: 'error' }> | null = null;
   let lastErrorSeq: number | null = null;
-  for (let i = blocks.length - 1; i >= 0; i -= 1) {
-    if (blocks[i].kind === 'error') {
-      lastErrorSeq = (blocks[i] as Extract<ThreadBlock, { kind: 'error' }>).seq;
-      break;
-    }
+  for (const msg of logMessages) {
+    if (msg.role !== 'error') continue;
+    lastErrorMsg = msg;
+    if (typeof msg.seq === 'number') lastErrorSeq = msg.seq;
   }
 
-  const renderMessageNode = (
+  const buildLiveIndicator = (): HTMLElement => {
+    const line = document.createElement('div');
+    line.className = 'agy-thinking';
+    line.dataset.thinkingStatus = job.status === 'queued' ? 'queued' : 'running';
+    const elapsedStr = formatLiveDuration(job.elapsed_seconds);
+    line.append(
+      createShimmer(
+        job.status === 'queued'
+          ? t('step.waiting_slot', { duration: elapsedStr })
+          : t('step.thinking_for', { duration: elapsedStr }),
+        true,
+      ),
+    );
+    return line;
+  };
+
+  const renderMessageActions = (
     dest: DocumentFragment | HTMLElement,
-    msgBlock: Extract<ThreadBlock, { kind: 'message' }>,
-    allowInlineActions: boolean,
+    msg: Extract<ThreadLogMessage, { role: 'assistant' }>,
+    textContent: string,
   ): void => {
-    hasMessage = true;
-    dest.append(buildAssistantTurn(msgBlock.text));
-    if (allowInlineActions) {
-      const isFinalBottomMsg = isPrimaryThread && finalMessageSeq !== null && msgBlock.seq === finalMessageSeq;
-      if (!isFinalBottomMsg) {
-        dest.append(
-          buildTurnActionsBar({
-            text: msgBlock.text,
-            msgSeq: msgBlock.seq,
-            tsMs: msgBlock.tsMs,
-            canFork,
-          }),
-        );
+    if (isActive || !textContent) return;
+    const isFinalBottomMsg = isPrimaryThread && finalAssistantMsg === msg;
+    if (isFinalBottomMsg) return;
+    let msgSeq = 0;
+    for (let i = msg.message.parts.length - 1; i >= 0; i -= 1) {
+      const seq = partSeqFromId(msg.message.parts[i].id);
+      if (seq !== null) {
+        msgSeq = seq;
+        break;
       }
+    }
+    dest.append(
+      buildTurnActionsBar({
+        text: textContent,
+        msgSeq,
+        tsMs: msg.endMs || msg.startMs || job.started_at_ms,
+        canFork: canFork && msgSeq > 0,
+      }),
+    );
+  };
+
+  const renderTurnItems = (
+    dest: DocumentFragment | HTMLElement,
+    turn: TurnLog,
+    turnIsLive: boolean,
+  ): void => {
+    let renderedAssistantContent = false;
+    for (const item of turn.items) {
+      if (item.role === 'assistant') {
+        if (item.message.parts.length === 0) continue;
+        renderedAssistantContent = true;
+        hasMessage = true;
+        dest.append(buildAssistantMessageElement(item.message, item.id, debugEnabled));
+        const textContent = item.message.parts
+          .filter((part): part is Extract<MessagePart, { type: 'text' }> => part.type === 'text')
+          .map((part) => part.text)
+          .join('\n\n')
+          .trim();
+        renderMessageActions(dest, item, textContent);
+      } else if (item.role === 'error') {
+        hasError = true;
+        const isLastError = item === lastErrorMsg;
+        const isTrailingRewindTarget =
+          isPrimaryThread &&
+          canRewind &&
+          hasTrailingError &&
+          isLastError &&
+          (item.seq === undefined || item.seq === lastErrorSeq);
+        dest.append(buildErrorCalloutElement(item.text, isTrailingRewindTarget));
+      }
+    }
+    if (turnIsLive && !renderedAssistantContent) {
+      dest.append(buildLiveIndicator());
     }
   };
 
-  const renderSingleTurnBody = (
-    dest: DocumentFragment | HTMLElement,
-    turnBlocks: Array<Exclude<ThreadBlock, { kind: 'user' }>>,
-    turnKey: string,
-    turnLive: boolean,
-    turnDurationSec: number,
-    isLastTurn: boolean,
-  ): void => {
-    if (turnLive) {
-      turnBlocks.forEach((block, idx) => {
-        if (block.kind === 'work') {
-          const isLiveTail = idx === turnBlocks.length - 1;
-          dest.append(buildToolGroupElement(block, job, isLiveTail, isLiveTail, idleLabel, animateNew));
-        } else if (block.kind === 'message') {
-          renderMessageNode(dest, block, false);
-        } else if (block.kind === 'error') {
-          hasError = true;
-          dest.append(buildErrorCalloutElement(block.text, false));
-        }
-      });
-
-      if (turnBlocks.length === 0) {
-        const line = document.createElement('div');
-        line.className = 'agy-thinking';
-        line.dataset.thinkingStatus = job.status === 'queued' ? 'queued' : 'running';
-        const elapsedStr = formatLiveDuration(job.elapsed_seconds);
-        line.append(
-          createShimmer(
-            job.status === 'queued'
-              ? t('step.waiting_slot', { duration: elapsedStr })
-              : t('step.thinking_for', { duration: elapsedStr }),
-            true,
-          ),
-        );
-        dest.append(line);
-      }
-      return;
-    }
-
-    let bodyBlocks = turnBlocks;
-    let tailMsgBlock: Extract<ThreadBlock, { kind: 'message' }> | null = null;
-    let tailFallbackText: string | null = null;
-    let trailingErrors: Array<Extract<ThreadBlock, { kind: 'error' }>> = [];
-
-    // Pull trailing errors out so they render visibly below the collapsed "Worked for …" group
-    let cutIdx = bodyBlocks.length;
-    while (cutIdx > 0 && bodyBlocks[cutIdx - 1].kind === 'error') {
-      cutIdx -= 1;
-    }
-    if (cutIdx < bodyBlocks.length) {
-      trailingErrors = bodyBlocks.slice(cutIdx) as Array<Extract<ThreadBlock, { kind: 'error' }>>;
-      bodyBlocks = bodyBlocks.slice(0, cutIdx);
-    }
-
-    if (bodyBlocks.length > 0 && bodyBlocks[bodyBlocks.length - 1].kind === 'message') {
-      tailMsgBlock = bodyBlocks[bodyBlocks.length - 1] as Extract<ThreadBlock, { kind: 'message' }>;
-      bodyBlocks = bodyBlocks.slice(0, -1);
-      hasMessage = true;
-    } else if (isLastTurn && !hasAnyUserBlock && job.final_output?.trim()) {
-      tailFallbackText = job.final_output.trim();
-      hasMessage = true;
-    }
-
-    if (bodyBlocks.length > 0) {
-      const turnBody = document.createElement('div');
-      turnBody.className = 'agy-step-list';
-      let lastWorkIdx = -1;
-      for (let i = bodyBlocks.length - 1; i >= 0; i -= 1) {
-        if (bodyBlocks[i].kind === 'work') {
-          lastWorkIdx = i;
-          break;
-        }
-      }
-      bodyBlocks.forEach((block, idx) => {
-        if (block.kind === 'work') {
-          turnBody.append(buildToolGroupElement(block, job, false, idx === lastWorkIdx, idleLabel, animateNew));
-        } else if (block.kind === 'message') {
-          renderMessageNode(turnBody, block, !isActive);
-        } else if (block.kind === 'error') {
-          hasError = true;
-          turnBody.append(buildErrorCalloutElement(block.text, false));
-        }
-      });
-
-      if (workDetails === 'compact') {
-        // Compact mode folds each work group aggressively without an outer turn fold,
-        // keeping replies, final answers, and surfaced failed/stopped steps visible.
-        dest.append(turnBody);
-      } else {
-        const allWorkSteps = bodyBlocks
-          .filter((block): block is Extract<ThreadBlock, { kind: 'work' }> => block.kind === 'work')
-          .flatMap((block) => block.steps);
-        const turnCounts = countStepOutcomes(allWorkSteps);
-        const labelParts = [
-          turnDurationSec > 0
-            ? t('step.worked_for', { duration: formatWorkedDuration(turnDurationSec) })
-            : t('step.worked'),
-          ...outcomeSummaryParts({ ...turnCounts, failed: 0, stopped: 0 }, true),
-        ];
-        const failureParts: string[] = [];
-        if (turnCounts.failed > 0) failureParts.push(`${turnCounts.failed} failed`);
-        if (turnCounts.stopped > 0) failureParts.push(`${turnCounts.stopped} stopped`);
-
-        const workedLbl = document.createElement('span');
-        workedLbl.className = 'agy-trigger-label';
-        workedLbl.textContent = labelParts.join(' · ');
-
-        const triggerNodes: Node[] = [workedLbl];
-        if (failureParts.length > 0) {
-          const outcome = document.createElement('span');
-          outcome.className = 'agy-group-outcome';
-          if (turnCounts.failed > 0) outcome.classList.add('has-failures');
-          if (turnCounts.stopped > 0) outcome.classList.add('is-stopped');
-          outcome.textContent = ` · ${failureParts.join(' · ')}`;
-          triggerNodes.push(outcome);
-        }
-        if (workDetails !== 'verbose') triggerNodes.push(createAgyChevron());
-
-        dest.append(
-          buildCollapsible({
-            key: turnKey,
-            defaultOpen: workDetails === 'detailed' || workDetails === 'verbose',
-            nonCollapsible: workDetails === 'verbose',
-            testId: 'turn-worked-for',
-            triggerContent: triggerNodes,
-            body: turnBody,
-          }),
-        );
-      }
-    }
-
-    if (tailMsgBlock) {
-      renderMessageNode(dest, tailMsgBlock, !isActive);
-    } else if (tailFallbackText) {
-      dest.append(buildAssistantTurn(tailFallbackText));
-    }
-
-    for (const errBlock of trailingErrors) {
-      hasError = true;
-      const isTrailingRewindTarget =
-        isPrimaryThread &&
+  const renderTurnWithUser = (
+    turn: TurnLog,
+    turnIsLive: boolean,
+    turnIndex: number,
+  ): HTMLElement => {
+    const turnEl = document.createElement('div');
+    turnEl.className = 'thread-turn';
+    if (turn.user) {
+      const rawLine = turn.user.rawLine;
+      const canRewindBefore =
         canRewind &&
-        hasTrailingError &&
-        lastErrorSeq !== null &&
-        errBlock.seq === lastErrorSeq;
-      dest.append(buildErrorCalloutElement(errBlock.text, isTrailingRewindTarget));
+        typeof rawLine === 'number' &&
+        rawLine > 1;
+      const bubble = buildUserPromptBubble({
+        key: turn.user.id || `${job.job_id}:u-${turn.user.seq ?? turnIndex}`,
+        text: turn.user.text,
+        tsMs: turn.user.tsMs,
+        rewindBeforeLine: canRewindBefore ? rawLine - 1 : null,
+      });
+      if (bubble) {
+        hasUserBubble = true;
+        turnEl.append(bubble);
+      }
     }
-
-    if (isLastTurn && !hasError && job.error?.trim()) {
-      hasError = true;
-      dest.append(
-        buildErrorCalloutElement(
-          job.error.trim(),
-          isPrimaryThread && canRewind && hasTrailingError,
-        ),
-      );
-    }
+    renderTurnItems(turnEl, turn, turnIsLive);
+    return turnEl;
   };
 
   if (hasAnyUserBlock) {
     turns.forEach((turn, idx) => {
       const isLastTurn = idx === turns.length - 1;
-      const turnEl = document.createElement('div');
-      turnEl.className = 'thread-turn';
-
-      if (turn.user) {
-        hasUserBubble = true;
-        const rawLine = turn.user.rawLine;
-        const canRewindBefore =
-          canRewind &&
-          typeof rawLine === 'number' &&
-          rawLine > 1;
-        const bubble = buildUserPromptBubble({
-          key: `${job.job_id}:u-${turn.user.seq}`,
-          text: turn.user.text,
-          tsMs: turn.user.tsMs,
-          rewindBeforeLine: canRewindBefore ? rawLine - 1 : null,
-        });
-        if (bubble) turnEl.append(bubble);
-      }
-
-      let durSec = 0;
-      const workBlocks = turn.blocks.filter((b): b is Extract<ThreadBlock, { kind: 'work' }> => b.kind === 'work');
-      if (workBlocks.length > 0) {
-        const minStart = Math.min(...workBlocks.map((b) => b.startMs));
-        const maxEnd = Math.max(...workBlocks.map((b) => b.endMs));
-        durSec = Math.max(0, Math.round((maxEnd - minStart) / 1000));
-      }
-      if (durSec === 0 && turns.length === 1) {
-        durSec = job.elapsed_seconds;
-      }
-
-      renderSingleTurnBody(
-        turnEl,
-        turn.blocks,
-        `turn:${job.job_id}:${turn.user?.seq ?? idx}`,
-        isActive && isLastTurn,
-        durSec,
-        isLastTurn,
-      );
-      target.append(turnEl);
+      const turnIsLive = isActive && isLastTurn;
+      target.append(renderTurnWithUser(turn, turnIsLive, idx));
     });
-  } else {
-    const singleBlocks = turns[0]?.blocks ?? [];
-    renderSingleTurnBody(
-      target,
-      singleBlocks,
-      `turn:${job.job_id}`,
-      isActive,
-      job.elapsed_seconds,
-      true,
-    );
+  } else if (turns.length > 0) {
+    turns.forEach((turn, idx) => {
+      const isLastTurn = idx === turns.length - 1;
+      const turnIsLive = isActive && isLastTurn;
+      renderTurnItems(target, turn, turnIsLive);
+    });
+  } else if (isActive) {
+    target.append(buildLiveIndicator());
   }
 
   return { blocks, hasMessage, hasError, hasUserBubble };
@@ -5947,7 +6199,12 @@ function renderThread(job: JobDetail, force = false): void {
     )
     .join('|');
   const transcriptSig = `${selectedTranscript?.version ?? ''}:${selectedTranscript?.capabilities.rewind ? 'r' : ''}${selectedTranscript?.capabilities.fork ? 'f' : ''}:${selectedTranscript?.has_trailing_error ? 'e' : ''}:${hasMoreEarlierEvents ? 'm' : ''}`;
-  const sig = `${priorSig}||${job.job_id}:${job.status}:${loadedEvents.length}:${job.final_output?.length ?? 0}:${job.error ?? ''}|${transcriptSig}`;
+  const lastLoadedEv = loadedEvents.at(-1);
+  const lastEvSig = lastLoadedEv
+    ? `${lastLoadedEv.kind}:${lastLoadedEv.title ?? ''}:${(lastLoadedEv.text || '').length}`
+    : '';
+  const activityDebugSig = isActivityDebugEnabled() ? '1' : '0';
+  const sig = `${priorSig}||${job.job_id}:${job.status}:${loadedEvents.length}:${job.final_output?.length ?? 0}:${job.error ?? ''}:${lastEvSig}:${activityDebugSig}|${transcriptSig}`;
   if (!force && sig === lastRenderedSignature) {
     updateLiveTimers(job);
     return;
@@ -7543,6 +7800,7 @@ function renderDetailChrome(job: JobDetail): void {
   const promptChromeKey = `${job.job_id}:${cleanPrompt}:${ctxFiles.join('\0')}:${promptExpanded}`;
   if (promptChromeKey !== lastPromptChromeKey) {
     lastPromptChromeKey = promptChromeKey;
+    el.detailPromptText.setAttribute('dir', 'auto');
     el.detailPromptText.textContent = cleanPrompt;
 
     const bubbleEl = el.promptBubble.querySelector('.user-bubble') as HTMLElement | null;

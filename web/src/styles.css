@@ -59,6 +59,10 @@
     --text-tertiary: var(--color-text-tertiary, var(--fallback-text-tertiary));
     --border-primary: var(--color-border-primary, var(--fallback-border-primary));
     --border-secondary: var(--color-border-secondary, var(--fallback-border-secondary));
+    --fg: var(--text-primary);
+    --fg-soft: var(--text-secondary);
+    --fg-muted: var(--text-tertiary);
+    --line: var(--border-primary);
     --hairline: color-mix(in srgb, var(--border-primary) 45%, transparent);
     --surface-hover: color-mix(in srgb, var(--text-primary) 5%, transparent);
     --surface-active: color-mix(in srgb, var(--text-primary) 8.5%, transparent);
@@ -8398,6 +8402,423 @@
     :root[data-chat-preset] #panel-workers .detail-body .user-bubble {
       max-inline-size: 90%;
       font-size: 13.5px;
+    }
+  }
+}
+
+@layer components {
+  /* ==================== Claude-Style Activity Log ==================== */
+  .assistant-message {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-inline-size: 0;
+  }
+
+  .assistant-message + .assistant-message {
+    margin-block-start: 4px;
+  }
+
+  .activity-block {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: visible;
+  }
+
+  .activity-trigger {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: 26px;
+    padding: 2px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.45;
+    text-align: start;
+    cursor: pointer;
+    transition: color 120ms ease;
+  }
+
+  .activity-trigger:hover {
+    color: var(--fg-soft);
+  }
+
+  .activity-trigger:focus-visible {
+    outline: 2px solid var(--ring-primary);
+    outline-offset: -1px;
+  }
+
+  .activity-header-label {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: inherit;
+    text-align: start;
+  }
+
+  .activity-header-label.is-running {
+    color: var(--fg-soft);
+    animation: activity-header-pulse 1.6s ease-in-out infinite;
+  }
+
+  .activity-trigger .agy-chevron {
+    color: var(--fg-muted);
+  }
+
+  .activity-block[data-open="true"] > .activity-trigger .agy-chevron {
+    transform: rotate(90deg);
+  }
+
+  .activity-timeline {
+    list-style: none;
+    margin: 2px 0 0;
+    margin-inline-start: 7px;
+    padding: 0;
+    padding-inline-start: 13px;
+    border-inline-start: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-inline-size: 0;
+  }
+
+  .activity-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  .activity-step-icon {
+    inline-size: 14px;
+    block-size: 14px;
+    flex-shrink: 0;
+    margin-block-start: 2px;
+    color: var(--fg-muted);
+  }
+
+  .activity-step[data-status="running"] .activity-step-icon {
+    color: var(--fg-soft);
+  }
+
+  .activity-step-body {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-inline-size: 0;
+    flex: 1 1 auto;
+  }
+
+  .activity-thinking-text,
+  .activity-step-label {
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    text-align: start;
+  }
+
+  .activity-thinking-text {
+    white-space: pre-wrap;
+  }
+
+  .activity-step-label {
+    white-space: normal;
+  }
+
+  .activity-step-toggle {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    inline-size: 100%;
+    min-inline-size: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .activity-step-toggle:hover {
+    color: var(--fg-soft);
+  }
+
+  .activity-step-toggle:focus-visible {
+    outline: 2px solid var(--ring-primary);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  .activity-step-toggle .activity-step-label {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .activity-step-toggle .agy-chevron {
+    color: var(--fg-muted);
+  }
+
+  .activity-step-toggle[data-open="true"] .agy-chevron {
+    transform: rotate(90deg);
+  }
+
+  .activity-error-note {
+    margin: 0;
+    color: var(--fg-muted);
+    opacity: 0.7;
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: start;
+  }
+
+  .activity-results {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-inline-size: 0;
+    margin-block-start: 1px;
+  }
+
+  .activity-result-link {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--fg-soft);
+    text-decoration: none;
+    font-size: 12.5px;
+    line-height: 1.5;
+    text-align: start;
+  }
+
+  .activity-result-link:hover {
+    color: var(--fg);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .activity-result-title {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .activity-result-domain {
+    flex: 0 0 auto;
+    max-inline-size: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg-muted);
+    font-size: 11.5px;
+    text-align: end;
+  }
+
+  .activity-raw-debug {
+    margin-block-start: 2px;
+    padding: 8px 10px;
+    border-inline-start: 1px solid var(--line);
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--bg-secondary) 65%, transparent);
+    color: var(--fg-soft);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.5;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-inline-size: 100%;
+    overflow-x: auto;
+  }
+
+  .activity-raw-section {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-inline-size: 0;
+  }
+
+  .activity-raw-heading {
+    color: var(--fg-muted);
+    font-family: var(--font-ui);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+  }
+
+  .activity-raw-pre {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .assistant-link,
+  .assistant-url {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+    text-underline-offset: 2px;
+    overflow-wrap: anywhere;
+  }
+
+  .assistant-link:hover,
+  .assistant-url:hover {
+    text-decoration-color: currentColor;
+  }
+
+  .assistant-turn code,
+  .assistant-code,
+  .assistant-url,
+  .activity-result-domain,
+  .activity-raw-debug {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
+  .assistant-turn ol,
+  .assistant-turn ul {
+    margin: 0;
+    padding-inline-start: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .assistant-turn ol {
+    list-style: decimal;
+  }
+
+  .assistant-turn ul {
+    list-style: disc;
+  }
+
+  /* Override legacy boxed tool groups on the Claude chat surface. */
+  :root[data-chat-preset] #panel-workers .detail-body .agy-tool-group {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: visible;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .agy-tool-group > .agy-collapsible-trigger {
+    border-radius: 6px;
+    background: transparent;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .agy-tool-group[data-open="true"] > .agy-collapsible-content {
+    padding: 1px 0 0 10px;
+    border-block-start: 0;
+    background: transparent;
+  }
+
+  @keyframes activity-header-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.55; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .activity-header-label.is-running {
+      animation: none;
+    }
+
+    .activity-trigger,
+    .activity-trigger .agy-chevron,
+    .activity-step-toggle .agy-chevron {
+      transition: none;
+    }
+  }
+
+  @container shell (max-width: 520px) {
+    .assistant-message {
+      gap: 8px;
+    }
+
+    .activity-header-label {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .activity-trigger {
+      align-items: flex-start;
+    }
+
+    .activity-trigger .agy-chevron {
+      margin-block-start: 2px;
+    }
+
+    .activity-timeline {
+      padding-inline-start: 10px;
+      margin-inline-start: 5px;
+      gap: 7px;
+    }
+
+    .activity-step {
+      gap: 6px;
+    }
+
+    .activity-result-domain {
+      max-inline-size: 46%;
+    }
+
+    .activity-raw-debug {
+      padding: 6px 8px;
+      font-size: 11px;
+    }
+  }
+
+  @media (max-width: 520px) {
+    .assistant-message {
+      gap: 8px;
+    }
+
+    .activity-header-label {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .activity-trigger {
+      align-items: flex-start;
+    }
+
+    .activity-trigger .agy-chevron {
+      margin-block-start: 2px;
+    }
+
+    .activity-timeline {
+      padding-inline-start: 10px;
+      margin-inline-start: 5px;
+    }
+
+    .activity-result-domain {
+      max-inline-size: 46%;
     }
   }
 }
