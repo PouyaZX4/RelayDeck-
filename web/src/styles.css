@@ -5569,11 +5569,20 @@
 
   .collab-message-body {
     margin: 0;
-    white-space: pre-wrap;
-    word-break: break-word;
+    min-inline-size: 0;
+    font-family: var(--font-ui);
     font-size: 12.5px;
     line-height: 1.5;
     color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .collab-message-body .assistant-turn,
+  :root[data-chat-preset] .collab-message-body .assistant-turn {
+    padding: 0;
+    gap: 8px;
+    font-size: 12.5px;
+    line-height: 1.5;
   }
 
   .collab-recipient-pills {
@@ -8427,6 +8436,19 @@
     border-radius: 0;
     background: transparent;
     overflow: visible;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .activity-block {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  :root[data-chat-preset] #panel-workers .detail-body .assistant-message {
+    overflow: visible;
+    min-inline-size: 0;
   }
 
   .activity-trigger {

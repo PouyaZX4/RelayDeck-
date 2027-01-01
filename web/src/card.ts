@@ -4,6 +4,20 @@ import {
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
 import { summarizeCommandStep } from './command-summary.ts';
+import {
+  extractDomain,
+  groupMessageParts,
+  isDebugFlagEnabled,
+  isSafeHttpUrl,
+  mapEventsToThreadLog,
+  stepErrorNote,
+  stepLabel,
+  summarizeSteps,
+  type ActivityStep,
+  type AssistantLogMessage,
+  type MessagePart,
+  type ThreadLogMessage,
+} from './activity-log.ts';
 import { applyStaticI18n, setLocale, t, type I18nKey } from './i18n/index.ts';
 
 type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled';
@@ -85,6 +99,11 @@ const drawerMetaEl = document.getElementById('drawer-meta') as HTMLSpanElement;
 const drawerCloseBtn = document.getElementById('drawer-close-btn') as HTMLButtonElement;
 const drawerStepsEl = document.getElementById('drawer-steps') as HTMLUListElement;
 const drawerOutputEl = document.getElementById('drawer-output') as HTMLPreElement;
+const drawerActivityEl = document.getElementById('drawer-activity') as HTMLDivElement;
+
+titleEl.setAttribute('dir', 'auto');
+subEl.setAttribute('dir', 'auto');
+actionTargetEl.setAttribute('dir', 'auto');
 
 let viewMode: 'card' | 'action' = 'card';
 let actionState: ActionRowState | null = null;
@@ -102,6 +121,9 @@ let lastStatusIconState = '';
 let lastReportedHeight = 0;
 let inlineExpanded = false;
 let latestLivePhrase = '';
+const openBlocks = new Set<string>();
+const openRawSteps = new Set<string>();
+let lastActivityJobId: string | null = null;
 
 const EFFORT_LABEL_KEYS: Record<string, I18nKey> = {
   low: 'settings.effort_low',
@@ -469,6 +491,463 @@ function updateSubtitleOnly(): void {
   subEl.textContent = err.length > 90 ? `${err.slice(0, 89)}…` : err;
 }
 
+function isCardActivityDebugEnabled(): boolean {
+  let globalFlag: unknown = false;
+  let search = '';
+  let storageValue: string | null = null;
+  try {
+    globalFlag = (globalThis as { __RELAY_DECK_DEBUG__?: unknown }).__RELAY_DECK_DEBUG__;
+  } catch {
+    globalFlag = false;
+  }
+  try {
+    search = window.location.search;
+  } catch {
+    search = '';
+  }
+  try {
+    storageValue = window.localStorage.getItem('relay-deck-debug');
+  } catch {
+    storageValue = null;
+  }
+  return isDebugFlagEnabled({ search, storageValue, globalFlag });
+}
+
+function createActivityChevron(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('class', 'activity-chevron');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.6');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(SVG_NS, 'path');
+  p.setAttribute('d', 'M6 3.75L10.25 8L6 12.25');
+  svg.append(p);
+  return svg;
+}
+
+type DrawerActivityIconKind = 'thinking' | 'web_search' | 'web_fetch' | 'tool';
+
+function createActivityStepIcon(kind: DrawerActivityIconKind): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('class', 'activity-step-icon');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.75');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const addPath = (d: string): void => {
+    const p = document.createElementNS(SVG_NS, 'path');
+    p.setAttribute('d', d);
+    svg.append(p);
+  };
+  if (kind === 'thinking') {
+    addPath('M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z');
+    addPath('M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z');
+    addPath('M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4');
+    addPath('M17.599 6.5a3 3 0 0 0 .399-1.375');
+    addPath('M6.003 5.125A3 3 0 0 0 6.401 6.5');
+    addPath('M3.477 10.896a4 4 0 0 1 .585-.396');
+    addPath('M19.938 10.5a4 4 0 0 1 .585.396');
+    addPath('M6 18a4 4 0 0 1-1.967-.516');
+    addPath('M19.967 17.484A4 4 0 0 1 18 18');
+  } else if (kind === 'web_search') {
+    const circle = document.createElementNS(SVG_NS, 'circle');
+    circle.setAttribute('cx', '11');
+    circle.setAttribute('cy', '11');
+    circle.setAttribute('r', '8');
+    svg.append(circle);
+    addPath('m21 21-4.3-4.3');
+  } else if (kind === 'web_fetch') {
+    addPath('M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z');
+    addPath('M14 2v4a2 2 0 0 0 2 2h4');
+    addPath('M10 9H8');
+    addPath('M16 13H8');
+    addPath('M16 17H8');
+  } else {
+    addPath('M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z');
+  }
+  return svg;
+}
+
+function isBareUrlText(text: string): boolean {
+  return /^https?:\/\//i.test(text.trim());
+}
+
+function trimBareUrl(rawUrl: string): { url: string; trailing: string } {
+  let end = rawUrl.length;
+  while (end > 0 && /[.,);:]/.test(rawUrl[end - 1])) {
+    end -= 1;
+  }
+  return { url: rawUrl.slice(0, end), trailing: rawUrl.slice(end) };
+}
+
+function createSafeExternalLink(
+  url: string,
+  className: string,
+  label: string,
+  labelDir: 'auto' | 'ltr',
+): HTMLAnchorElement | null {
+  if (!isSafeHttpUrl(url)) return null;
+  const link = document.createElement('a');
+  link.className = className;
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noreferrer';
+  link.setAttribute('dir', labelDir);
+  link.textContent = label;
+  return link;
+}
+
+function appendCardInlineFormatted(parent: HTMLElement, text: string): void {
+  const tokenRegex =
+    /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\r\n]*\]\(\s*<?https?:\/\/[^\s)]+>?\s*\)|https?:\/\/[^\s<>"'`]+)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRegex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parent.append(document.createTextNode(text.slice(lastIndex, match.index)));
+    }
+    const tok = match[0];
+    lastIndex = match.index + tok.length;
+    if (tok.startsWith('`') && tok.endsWith('`') && tok.length >= 2) {
+      const code = document.createElement('code');
+      code.setAttribute('dir', 'ltr');
+      code.textContent = tok.slice(1, -1);
+      parent.append(code);
+      continue;
+    }
+    if (tok.startsWith('**') && tok.endsWith('**') && tok.length >= 4) {
+      const strong = document.createElement('strong');
+      appendCardInlineFormatted(strong, tok.slice(2, -2));
+      parent.append(strong);
+      continue;
+    }
+    if (tok.startsWith('[')) {
+      const linkMatch = tok.match(/^\[([^\]\r\n]*)\]\(\s*<?(https?:\/\/[^\s)]+?)>?\s*\)$/i);
+      if (linkMatch) {
+        const label = linkMatch[1] || linkMatch[2];
+        const url = linkMatch[2];
+        const labelIsUrl = isBareUrlText(label);
+        const anchor = createSafeExternalLink(
+          url,
+          labelIsUrl ? 'assistant-link assistant-url' : 'assistant-link',
+          label,
+          labelIsUrl ? 'ltr' : 'auto',
+        );
+        if (anchor) {
+          parent.append(anchor);
+          continue;
+        }
+      }
+      parent.append(document.createTextNode(tok));
+      continue;
+    }
+    const { url, trailing } = trimBareUrl(tok);
+    const anchor = url
+      ? createSafeExternalLink(url, 'assistant-link assistant-url', url, 'ltr')
+      : null;
+    if (anchor) {
+      parent.append(anchor);
+      if (trailing) parent.append(document.createTextNode(trailing));
+    } else {
+      parent.append(document.createTextNode(tok));
+    }
+  }
+  if (lastIndex < text.length) {
+    parent.append(document.createTextNode(text.slice(lastIndex)));
+  }
+}
+
+function buildCardMarkdownTurn(text: string): HTMLElement {
+  const container = document.createElement('div');
+  container.className = 'assistant-turn';
+  container.setAttribute('dir', 'auto');
+
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  let i = 0;
+  const listLineRe = /^\s*(?:[-*•]|\d+[.)])\s+/;
+  const orderedListRe = /^\s*\d+[.)]\s+/;
+  const unorderedListRe = /^\s*[-*•]\s+/;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    if (/^\s*```/.test(line)) {
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) i += 1;
+      const pre = document.createElement('pre');
+      pre.className = 'assistant-code';
+      pre.setAttribute('dir', 'ltr');
+      pre.textContent = codeLines.join('\n');
+      container.append(pre);
+      continue;
+    }
+
+    if (!line.trim()) {
+      i += 1;
+      continue;
+    }
+
+    const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      const h = document.createElement(headingMatch[1].length <= 2 ? 'h3' : 'h4');
+      h.setAttribute('dir', 'auto');
+      appendCardInlineFormatted(h, headingMatch[2].trim());
+      container.append(h);
+      i += 1;
+      continue;
+    }
+
+    if (listLineRe.test(line)) {
+      const ordered = orderedListRe.test(line);
+      const list = document.createElement(ordered ? 'ol' : 'ul');
+      const matcher = ordered ? orderedListRe : unorderedListRe;
+      while (i < lines.length && matcher.test(lines[i])) {
+        const li = document.createElement('li');
+        li.setAttribute('dir', 'auto');
+        const cleaned = lines[i].replace(listLineRe, '');
+        appendCardInlineFormatted(li, cleaned);
+        list.append(li);
+        i += 1;
+      }
+      container.append(list);
+      continue;
+    }
+
+    const paraLines: string[] = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^\s*```/.test(lines[i]) &&
+      !/^#{1,4}\s+/.test(lines[i]) &&
+      !listLineRe.test(lines[i])
+    ) {
+      paraLines.push(lines[i]);
+      i += 1;
+    }
+    const p = document.createElement('p');
+    p.setAttribute('dir', 'auto');
+    appendCardInlineFormatted(p, paraLines.join('\n'));
+    container.append(p);
+  }
+
+  return container;
+}
+
+function buildDrawerActivityStepRow(step: ActivityStep, debugEnabled: boolean): HTMLLIElement {
+  const row = document.createElement('li');
+  row.className = 'activity-step';
+  row.dataset.stepType = step.type;
+  row.dataset.status = step.status;
+  if (step.type === 'tool') row.dataset.toolName = step.name;
+
+  const iconKind: DrawerActivityIconKind =
+    step.type === 'thinking'
+      ? 'thinking'
+      : step.name === 'web_search'
+        ? 'web_search'
+        : step.name === 'web_fetch'
+          ? 'web_fetch'
+          : 'tool';
+  row.append(createActivityStepIcon(iconKind));
+
+  const body = document.createElement('div');
+  body.className = 'activity-step-body';
+
+  if (step.type === 'thinking') {
+    const p = document.createElement('p');
+    p.className = 'activity-thinking-text';
+    p.setAttribute('dir', 'auto');
+    p.textContent = step.text;
+    body.append(p);
+  } else {
+    const hasRaw = Boolean(step.rawInput || step.rawOutput);
+    if (debugEnabled && hasRaw) {
+      const isOpen = openRawSteps.has(step.id);
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'activity-step-toggle';
+      toggle.dataset.open = String(isOpen);
+      toggle.setAttribute('aria-expanded', String(isOpen));
+      const label = document.createElement('span');
+      label.className = 'activity-step-label';
+      label.setAttribute('dir', 'auto');
+      label.textContent = stepLabel(step);
+      toggle.append(label, createActivityChevron());
+
+      const raw = document.createElement('div');
+      raw.className = 'activity-raw-debug';
+      raw.setAttribute('dir', 'ltr');
+      raw.hidden = !isOpen;
+      const appendSection = (title: string, content: string | undefined): void => {
+        if (!content) return;
+        const section = document.createElement('div');
+        section.className = 'activity-raw-section';
+        const heading = document.createElement('span');
+        heading.className = 'activity-raw-heading';
+        heading.textContent = title;
+        const pre = document.createElement('pre');
+        pre.className = 'activity-raw-pre';
+        pre.textContent = content;
+        section.append(heading, pre);
+        raw.append(section);
+      };
+      appendSection('Input', step.rawInput);
+      appendSection('Output', step.rawOutput);
+
+      toggle.addEventListener('click', () => {
+        const nextOpen = !openRawSteps.has(step.id);
+        if (nextOpen) openRawSteps.add(step.id);
+        else openRawSteps.delete(step.id);
+        toggle.dataset.open = String(nextOpen);
+        toggle.setAttribute('aria-expanded', String(nextOpen));
+        raw.hidden = !nextOpen;
+        reportSize();
+      });
+      body.append(toggle, raw);
+    } else {
+      const label = document.createElement('p');
+      label.className = 'activity-step-label';
+      label.setAttribute('dir', 'auto');
+      label.textContent = stepLabel(step);
+      body.append(label);
+    }
+
+    if (step.status === 'error') {
+      const note = document.createElement('p');
+      note.className = 'activity-error-note';
+      note.textContent = stepErrorNote(step);
+      body.append(note);
+    }
+
+    if (step.results && step.results.length > 0) {
+      const resultsList = document.createElement('div');
+      resultsList.className = 'activity-results';
+      for (const result of step.results) {
+        if (!isSafeHttpUrl(result.url)) continue;
+        const link = document.createElement('a');
+        link.className = 'activity-result-link';
+        link.href = result.url;
+        link.target = '_blank';
+        link.rel = 'noreferrer';
+        const title = document.createElement('span');
+        title.className = 'activity-result-title';
+        title.setAttribute('dir', 'auto');
+        title.textContent = result.title || extractDomain(result.url);
+        const domain = document.createElement('span');
+        domain.className = 'activity-result-domain';
+        domain.setAttribute('dir', 'ltr');
+        domain.textContent = extractDomain(result.url);
+        link.append(title, domain);
+        resultsList.append(link);
+      }
+      if (resultsList.childElementCount > 0) body.append(resultsList);
+    }
+  }
+
+  row.append(body);
+  return row;
+}
+
+function buildDrawerActivityBlockElement(
+  steps: ActivityStep[],
+  blockKey: string,
+  debugEnabled: boolean,
+): HTMLElement {
+  const block = document.createElement('div');
+  block.className = 'activity-block';
+  let isOpen = openBlocks.has(blockKey);
+  block.dataset.open = String(isOpen);
+
+  const current = steps.find((step) => step.status === 'running');
+  const headerLabelText = current ? stepLabel(current) : summarizeSteps(steps);
+
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'activity-trigger';
+  trigger.setAttribute('aria-expanded', String(isOpen));
+
+  const label = document.createElement('span');
+  label.className = current ? 'activity-header-label is-running' : 'activity-header-label';
+  label.setAttribute('dir', 'auto');
+  label.textContent = headerLabelText;
+  trigger.append(label, createActivityChevron());
+
+  const timeline = document.createElement('ol');
+  timeline.className = 'activity-timeline';
+  timeline.setAttribute('role', 'list');
+  timeline.hidden = !isOpen;
+  for (const step of steps) {
+    timeline.append(buildDrawerActivityStepRow(step, debugEnabled));
+  }
+
+  trigger.addEventListener('click', () => {
+    isOpen = !isOpen;
+    if (isOpen) openBlocks.add(blockKey);
+    else openBlocks.delete(blockKey);
+    block.dataset.open = String(isOpen);
+    trigger.setAttribute('aria-expanded', String(isOpen));
+    timeline.hidden = !isOpen;
+    reportSize();
+  });
+
+  block.append(trigger, timeline);
+  return block;
+}
+
+function buildDrawerAssistantMessage(
+  message: AssistantLogMessage,
+  keyPrefix: string,
+  debugEnabled: boolean,
+): HTMLElement {
+  const messageEl = document.createElement('div');
+  messageEl.className = 'drawer-assistant-message';
+  const groups = groupMessageParts(message.parts);
+  groups.forEach((group, index) => {
+    if (Array.isArray(group)) {
+      if (group.length === 0) return;
+      messageEl.append(buildDrawerActivityBlockElement(group, `${keyPrefix}:g-${index}`, debugEnabled));
+    } else {
+      messageEl.append(buildCardMarkdownTurn(group.text));
+    }
+  });
+  return messageEl;
+}
+
+function renderDrawerAfterActivityLog(entry: ThreadLogMessage, debugEnabled: boolean): HTMLElement | null {
+  if (entry.role === 'user') {
+    const userEl = document.createElement('div');
+    userEl.className = 'drawer-user-message';
+    userEl.setAttribute('dir', 'auto');
+    userEl.textContent = entry.text;
+    return userEl;
+  }
+  if (entry.role === 'error') {
+    const errorEl = document.createElement('div');
+    errorEl.className = 'drawer-error-note';
+    errorEl.setAttribute('dir', 'auto');
+    errorEl.textContent = entry.text;
+    return errorEl;
+  }
+  if (entry.message.parts.length === 0) return null;
+  return buildDrawerAssistantMessage(entry.message, entry.id, debugEnabled);
+}
+
 function renderDrawer(): void {
   if (!inlineExpanded || !currentJob) {
     drawerEl.hidden = true;
@@ -476,6 +955,11 @@ function renderDrawer(): void {
     return;
   }
   drawerEl.hidden = false;
+  if (currentJobId !== lastActivityJobId) {
+    openBlocks.clear();
+    openRawSteps.clear();
+    lastActivityJobId = currentJobId;
+  }
   const metaParts = [
     currentJob.backend || currentJob.harness_id || '',
     currentJob.model || '',
@@ -484,36 +968,31 @@ function renderDrawer(): void {
   ].filter(Boolean);
   drawerMetaEl.textContent = metaParts.join(' · ');
 
+  drawerStepsEl.hidden = true;
   drawerStepsEl.replaceChildren();
-  const summaries: string[] = [];
-  for (const ev of events) {
-    if (ev.kind === 'tool_call') {
-      const s = summarizeToolEvent(ev, false);
-      if (s) summaries.push(s);
-    }
-  }
-  const recent = summaries.slice(-12);
-  if (recent.length === 0) {
-    const li = document.createElement('li');
-    li.className = 'drawer-step';
-    li.textContent = isActive(currentJob.status) ? t('step.working') : t('card.no_steps');
-    drawerStepsEl.append(li);
-  } else {
-    for (const line of recent) {
-      const li = document.createElement('li');
-      li.className = 'drawer-step';
-      li.textContent = line;
-      drawerStepsEl.append(li);
-    }
-  }
+  drawerOutputEl.hidden = true;
+  drawerOutputEl.textContent = '';
+  drawerActivityEl.replaceChildren();
 
-  const output = (currentJob.final_output || currentJob.error || '').trim();
-  if (output) {
-    drawerOutputEl.hidden = false;
-    drawerOutputEl.textContent = output;
+  const debugEnabled = isCardActivityDebugEnabled();
+  const logMessages = mapEventsToThreadLog(events, {
+    jobId: currentJob.job_id,
+    isActive: isActive(currentJob.status),
+    status: currentJob.status,
+    fallbackFinalOutput: currentJob.final_output ?? null,
+    fallbackError: currentJob.error ?? null,
+  });
+  if (logMessages.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'drawer-empty-note';
+    empty.setAttribute('dir', 'auto');
+    empty.textContent = isActive(currentJob.status) ? t('step.working') : t('card.no_steps');
+    drawerActivityEl.append(empty);
   } else {
-    drawerOutputEl.hidden = true;
-    drawerOutputEl.textContent = '';
+    for (const entry of logMessages) {
+      const node = renderDrawerAfterActivityLog(entry, debugEnabled);
+      if (node) drawerActivityEl.append(node);
+    }
   }
 
   reportSize();
@@ -854,6 +1333,9 @@ function startTrackingJob(jobId: string, initialJob?: JobData): void {
   if (isNewJob) {
     events = [];
     nextSeq = 0;
+    openBlocks.clear();
+    openRawSteps.clear();
+    lastActivityJobId = null;
   }
   if (initialJob) {
     currentJob = initialJob;

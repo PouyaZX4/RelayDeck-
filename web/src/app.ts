@@ -3360,7 +3360,8 @@ function buildActivityBlockElement(
   const block = document.createElement('div');
   block.className = 'activity-block';
   const stateKey = `activity:${blockKey}`;
-  let isOpen = collapsibleState.get(stateKey) ?? false;
+  const defaultOpen = workDetails === 'detailed' || workDetails === 'verbose';
+  let isOpen = collapsibleState.has(stateKey) ? collapsibleState.get(stateKey)! : defaultOpen;
   block.dataset.open = String(isOpen);
 
   const current = steps.find((step) => step.status === 'running');
@@ -5758,6 +5759,7 @@ function buildErrorCalloutElement(text: string, showRewindBeforeError: boolean):
   if (!showRewindBeforeError) {
     const errDiv = document.createElement('div');
     errDiv.className = 'error-callout';
+    errDiv.setAttribute('dir', 'auto');
     errDiv.textContent = text;
     return errDiv;
   }
@@ -5765,6 +5767,7 @@ function buildErrorCalloutElement(text: string, showRewindBeforeError: boolean):
   wrap.className = 'error-callout-wrap';
   const errDiv = document.createElement('div');
   errDiv.className = 'error-callout';
+  errDiv.setAttribute('dir', 'auto');
   errDiv.textContent = text;
   const actions = document.createElement('div');
   actions.className = 'error-callout-actions';
@@ -6204,7 +6207,7 @@ function renderThread(job: JobDetail, force = false): void {
     ? `${lastLoadedEv.kind}:${lastLoadedEv.title ?? ''}:${(lastLoadedEv.text || '').length}`
     : '';
   const activityDebugSig = isActivityDebugEnabled() ? '1' : '0';
-  const sig = `${priorSig}||${job.job_id}:${job.status}:${loadedEvents.length}:${job.final_output?.length ?? 0}:${job.error ?? ''}:${lastEvSig}:${activityDebugSig}|${transcriptSig}`;
+  const sig = `${priorSig}||${job.job_id}:${job.status}:${workDetails}:${loadedEvents.length}:${job.final_output?.length ?? 0}:${job.error ?? ''}:${lastEvSig}:${activityDebugSig}|${transcriptSig}`;
   if (!force && sig === lastRenderedSignature) {
     updateLiveTimers(job);
     return;
@@ -6847,13 +6850,14 @@ function renderCollabDetail(): void {
     if (msg.subject) {
       const subj = document.createElement('div');
       subj.className = 'collab-message-subject';
+      subj.setAttribute('dir', 'auto');
       subj.textContent = msg.subject;
       li.append(subj);
     }
 
-    const body = document.createElement('pre');
+    const body = document.createElement('div');
     body.className = 'collab-message-body';
-    body.textContent = msg.body;
+    body.append(buildAssistantTurn(msg.body));
     li.append(body);
 
     const recipients = Object.entries(msg.recipients || {});
@@ -13989,6 +13993,7 @@ function renderTrajectory(job: JobDetail): void {
     const rawSummary = (ev.title || '').trim() || thinkingSummaryLine(ev.text || '', 'first') || kind;
     const titleEl = document.createElement('span');
     titleEl.className = 'trajectory-title';
+    titleEl.setAttribute('dir', 'auto');
     titleEl.textContent = oneLine(rawSummary, 140);
     titleEl.title = rawSummary;
 
@@ -14001,7 +14006,9 @@ function renderTrajectory(job: JobDetail): void {
     const pre = document.createElement('pre');
     pre.className = 'trajectory-pre';
     const rawPayload = (ev.text || '').replace(/\r\n?/g, '\n');
-    pre.textContent = rawPayload || ev.title || '(empty)';
+    const payloadText = rawPayload || ev.title || '(empty)';
+    pre.setAttribute('dir', /^\s*[\[{]/.test(payloadText) ? 'ltr' : 'auto');
+    pre.textContent = payloadText;
     payloadWrap.append(pre);
 
     const toggle = () => {
@@ -14097,6 +14104,7 @@ function renderStandingTodoStrip(job: JobDetail): void {
     glyph.textContent = item.status === 'completed' ? '✓' : item.status === 'in_progress' ? '●' : '○';
     const text = document.createElement('span');
     text.className = 'standing-todo-text';
+    text.setAttribute('dir', 'auto');
     const label = item.status === 'in_progress' && item.activeForm ? item.activeForm : item.text;
     text.textContent = label;
     text.title = item.text;
